@@ -97,7 +97,7 @@ class Compound(object):
     name : str, optional, default=self.__class__.__name__
         The type of Compound.
     pos : np.ndarray, shape=(3,), dtype=float, optional, default=[0, 0, 0]
-        The position of the Compound in Cartestian space
+        The position of the Compound in Cartesian space
     mass : float, optional, default=None
         The mass of the compound. If none is set, then will try to
         infer the mass from a compound's element attribute.
@@ -304,7 +304,7 @@ class Compound(object):
             Compound that belongs to self.children
         """
         if child not in self.children:
-            raise ValueError(f"{child} is not a child in this compound's hiearchy.")
+            raise ValueError(f"{child} is not a child in this compound's hierarchy.")
         parent_hashes = np.array([p.__hash__() for p in self.particles()])
         child_hashes = np.array([p.__hash__() for p in child.particles()])
         matching_indices = list(
@@ -398,7 +398,7 @@ class Compound(object):
             contain the same number and names of particles,
             and the same number of bonds.
         index: int, optional, default=None
-            Print the branch of the first level of the hiearchy
+            Print the branch of the first level of the hierarchy
             corresponding to the value specified by index.
             This only applies when print_full is True.
         show_tree: bool, optional, default=True
@@ -604,7 +604,7 @@ class Compound(object):
     def mass(self):
         """Return the total mass of a compound.
 
-        If the compound contains children compouds, the total mass of all
+        If the compound contains children compounds, the total mass of all
         children compounds is returned.
         If the compound contains element information (Compound.element) then
         the mass is inferred from the elemental mass.
@@ -651,7 +651,7 @@ class Compound(object):
     def charge(self):
         """Return the total charge of a compound.
 
-        If the compound contains children compouds, the total charge of all
+        If the compound contains children compounds, the total charge of all
         children compounds is returned.
 
         If the charge of a particle has not been explicitly set
@@ -1058,7 +1058,7 @@ class Compound(object):
         and
         i.e. self.labels.keys() = ["CH2[1]", "CH2[3]", "CH2[5]"] would transform into self.labels.keys() = ["CH2[0]", "CH2[1]", "CH2[2]"]
 
-        Additonally, if it doesn't exist, duplicated labels that are numbered as above with the "[$]" will also be put into a list index.
+        Additionally, if it doesn't exist, duplicated labels that are numbered as above with the "[$]" will also be put into a list index.
         self.labels.keys() = ["CH2", "CH2", "CH2"] would transform into self.labels.keys() = ["CH2[0]", "CH2[1]", "CH2[2]"] as shown above, but also
         have a label of self.labels["all-CH2s"], which is a list of all CH2 children in the Compound.
         """
@@ -1197,7 +1197,7 @@ class Compound(object):
         ----------
         graph_depth : int, default=1
             Determines how many subsequent bonded neighbors to count.
-            A value of 1 returns only paricles this particle is directly bonded to.
+            A value of 1 returns only particles this particle is directly bonded to.
             A value of 2 returns direct bonded neighbors,
             plus their direct bonded neighbors.
 
@@ -1630,7 +1630,7 @@ class Compound(object):
 
     @property
     def mins(self):
-        """Return the mimimum x, y, z coordinate of any particle in this compound."""
+        """Return the minimum x, y, z coordinate of any particle in this compound."""
         return self.xyz.min(axis=0)
 
     @property
@@ -2289,7 +2289,7 @@ class Compound(object):
             atom.translate_to(coord)
 
         # Move atoms involved in the bond to original positions
-        # This is neccessary since the piece is rotated about its center
+        # This is necessary since the piece is rotated about its center
         if bond[0] in set(component1.nodes):
             trans_vec = original_bond_positions[0] - bond[0].pos
         elif bond[1] in set(component1.nodes):
@@ -2509,7 +2509,7 @@ class Compound(object):
 
         Notes
         -----
-        Use this method to utilzie rdkit funcitonality.
+        Use this method to utilize rdkit functionality.
         This method only works when the mBuild compound
         contains accurate element information. As a result,
         this method is not compatible with compounds containing
@@ -2683,7 +2683,7 @@ class Compound(object):
         pybel_mol: pybel.Molecule
         use_element : bool, default True
             If True, construct mb Particles based on the pybel Atom's element.
-            If False, construcs mb Particles based on the pybel Atom's type
+            If False, constructs mb Particles based on the pybel Atom's type
         coords_only : bool, default False
             Set preexisting atoms in compound to coordinates given by
             structure.  Note: Not yet implemented, included only for parity

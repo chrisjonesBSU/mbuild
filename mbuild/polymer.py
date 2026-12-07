@@ -136,11 +136,11 @@ class Polymer(Compound):
         bond_head_tail=False,
         energy_minimize=False,
     ):
-        """Build the polymer chain to a pre-defined configuraiton.
+        """Build the polymer chain to a pre-defined configuration.
 
         See ``mbuild.path.Path`` to available polymer configurations
         or use mbuild.path.Path.from_coordinates() to manually set
-        a polymer chan configuraiton.
+        a polymer chain configuration.
 
         Parameters
         ----------
@@ -209,7 +209,7 @@ class Polymer(Compound):
         Parameters
         ----------
         coordinates : np.ndarray, shape=(N,3)
-            Set of x,y,z coordinatess
+            Set of x,y,z coordinates
 
         Notes
         -----
@@ -277,7 +277,7 @@ class Polymer(Compound):
         coordinates : np.ndarray (n, 3)
             Manually pass in the monomer coordinates.
             Each monomer (including head and end groups) will be translated to the
-            corresponding coordinate. A rotatation will be performed to attempt to
+            corresponding coordinate. A rotation will be performed to attempt to
             align the monomer head-tail vector with the neighboring monomer orientations.
             Further energy minimization may be required to remove overlapping particles and relax bonds.
             See ``mbuild.simulation.HoomdSimulation.cap_displacement`` and
@@ -426,7 +426,7 @@ class Polymer(Compound):
             else:
                 if add_hydrogens:
                     hydrogen = H()
-                    # Defaut to 1/2 H-C bond len
+                    # Default to 1/2 H-C bond len
                     head_tail[i].update_separation(0.0547)
                     hydrogen["up"].update_separation(0.0547)
                     head_tail[i].parent.add(hydrogen)

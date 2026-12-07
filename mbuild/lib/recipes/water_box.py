@@ -33,7 +33,7 @@ class Water3SiteBox(Compound):
     where local molecule orientations should exist in relatively low energy states.
     This loads in a configuration previously generated with packmol and relaxed with
     GROMACS via NVT simulation at 305K using tip3p model, simulated in a 4 nm^3 box.
-    The code will duplicate/truncate the configuration as necessary to satisify the
+    The code will duplicate/truncate the configuration as necessary to satisfy the
     given box dimensions.
 
     Parameters
@@ -51,7 +51,7 @@ class Water3SiteBox(Compound):
         specified by the mask. If the element field is set, the sum of the particle radii
         will be used.
     radii_dict : dict, optional, None
-        User defined radii values based on the name field of a Compound.  This will supercede
+        User defined radii values based on the name field of a Compound.  This will supersede
         the built-in elements' radii.
     radii_overlap : float, optional, default=0.15 (nm)
         Default value if the radii_dict or element field are not defined for a particle.

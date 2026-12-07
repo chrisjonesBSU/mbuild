@@ -28,7 +28,7 @@ def compound_from_json(json_file):
     Returns
     -------
     parent: mbuild.Compound,
-        the compound equivelent of the json file
+        the compound equivalent of the json file
 
     Raises
     ------
@@ -84,7 +84,7 @@ def compound_from_json(json_file):
 
 
 def compound_to_json(cmpd, file_path, include_ports=False):
-    """Convert the Compound into equivelent json representation.
+    """Convert the Compound into equivalent json representation.
 
     This method takes an mbuild.Compound and tries to save the hierarchical
     information of the Compound into a json file.
@@ -188,7 +188,7 @@ def _box_info(cmpd):
 
 
 def _dict_to_mb(compound_dict):
-    """Given a dictionary, return the equivelent mb.Compound."""
+    """Given a dictionary, return the equivalent mb.Compound."""
     name = compound_dict.get("name", "Compound")
     pos = compound_dict.get("pos", [0.0, 0.0, 0.0])
     charge = compound_dict.get("charge", 0.0)

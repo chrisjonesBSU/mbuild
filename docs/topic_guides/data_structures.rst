@@ -21,28 +21,4 @@ object you are creating. The method :py:meth:`mbuild.Compound.particles` travers
 hierarchy to the bottom and yields those ``Compounds``. :py:meth:`mbuild.Compound.root`
 returns the compound at the top of the hierarchy.
 
-Compound
---------
-
-.. autoclass:: mbuild.Compound
-	:members:
-
-
-Box
----
-
-.. autoclass:: mbuild.Box
-	:members:
-
-Lattice
--------
-
-.. autoclass:: mbuild.Lattice
-	:members:
-
-
-Port
-----
-
-.. autoclass:: mbuild.Port
-	:members:
+The full API for these classes is in :doc:`/api/core_classes`.

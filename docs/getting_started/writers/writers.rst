@@ -2,34 +2,46 @@
 File Writers
 ----------------------------------------------
 
-The mBuild library also supports simulation engine-specific file writers.  These writers create a complete set of simulation writers to input files or a partial set of file writers, where the other required files are generated via another means.
+:meth:`mbuild.Compound.save` picks a writer from the file extension:
 
-mBuild utilizes ParmEd to write ``Compound`` information to a variety of file
-formats (e.g. PDB, MOL2, GRO.  The full list of formats supported by ParmEd
-can be found at the `ParmEd website <http://parmed.github.io/ParmEd/html/readwrite.html>`_).
-Additionally, mBuild features several internal writers for file formats not yet
-supported by ParmEd. Information on these internal writers can be found below.
+* ``.gro``, ``.top``, ``.gsd``, ``.data`` (LAMMPS), ``.xyz`` and ``.mcf`` (Cassandra) are
+  written by `GMSO <https://gmso.mosdef.org>`_. The compound is converted with
+  :meth:`~mbuild.Compound.to_gmso` and extra keyword arguments to ``save`` are passed to
+  the GMSO writer.
+* ``.pdb`` and ``.json`` are written by mBuild's own writers, documented in
+  :doc:`/api/formats`.
+* ``.sdf`` is written by `Open Babel <https://openbabel.org>`_.
+* Any other extension, including ``.mol2``, is handed to
+  `ParmEd <https://parmed.github.io/ParmEd/html/readwrite.html>`_.
 
-By default, many mBuild functions will only write coordinate and bond information to these files,
-i.e. no angles or dihedrals, and no atom typing is performed (atom names are used
-as atom types). However, force fields can be applied to Compounds by passing force
-field XML files (used by the `Foyer package <https://github.com/mosdef-hub/foyer>`_)
-to the ``Compound.save`` function if Foyer is installed. If a force field is applied to a
-Compound, the mBuild internal writers will also write angle and dihedral information
-to the file in addition to labelling atoms by the atom types specified by the force
-field.  The CHARMM-style GOMC writers (supported through the `MoSDeF-GOMC extension <https://github.com/GOMC-WSU/MoSDeF-GOMC>`_) are the exception to this default rule since
-they need a force field to build the files, as these files depend on the force field parameters (Example: charge and MW in the PSF files).
+``save`` writes positions, elements, bonds and the box. It does not apply a force field,
+so any file that needs atom types or force field parameters (a GROMACS ``.top``, a
+LAMMPS data file with coefficients, a Cassandra ``.mcf``) has to come from a
+parameterized GMSO topology instead:
 
-The simulation engine writers that use mBuild or are currently contained in the mBuild library:
+.. code-block:: python
 
+    import gmso
+    from gmso.parameterization import apply
+
+    top = compound.to_gmso()
+    top.identify_connections()
+    ff = gmso.ForceField("my_forcefield.xml")
+    top = apply(top, ff)
+    top.save("system.top")
+
+See the `GMSO documentation <https://gmso.mosdef.org>`_ for loading force fields and the
+options ``apply`` accepts.
+
+Supported engines
+-----------------
+
+Through GMSO, mBuild systems can be written for:
 
 * `Cassandra <https://cassandra.nd.edu/>`_
 * `GROMACS <https://www.gromacs.org/>`_
-* `HOOMD-blue <http://glotzerlab.engin.umich.edu/hoomd-blue//>`_
-* `Large-scale Atomic/Molecular Massively Parallel Simulator (LAMMPS) <https://lammps.sandia.gov/>`_
+* `HOOMD-blue <https://hoomd-blue.readthedocs.io>`_
+* `LAMMPS <https://www.lammps.org/>`_
 
-Support for `GPU Optimized Monte Carlo (GOMC) <http://gomc.eng.wayne.edu/>`_  is also available through the `MoSDeF-GOMC library <https://github.com/GOMC-WSU/MoSDeF-GOMC>`_
-
-.. toctree::
-
-	cassandra_file_writers
+`GOMC <http://gomc.eng.wayne.edu/>`_ input files can be written with the
+`MoSDeF-GOMC <https://github.com/GOMC-WSU/MoSDeF-GOMC>`_ package.

@@ -1482,7 +1482,7 @@ def hard_sphere_random_walk(
                 coordinates=coordinates[: state.count],
                 names=beads[: state.count],
             )
-        # Handle postion for PBCs.
+        # Handle position for PBCs.
         if any(pbc):
             candidates = (
                 volume_constraint.mins
@@ -1647,7 +1647,7 @@ class RandomWalkState:
             self.angles = AnglesSampler(
                 "uniform", {"low": np.pi / 2, "high": np.pi}, rng=self.rng
             )
-        # Pass in a tupe or list of (low, high)
+        # Pass in a tuple or list of (low, high)
         elif isinstance(angles_sampler, (tuple, list)) and len(angles_sampler) == 2:
             self.angles = AnglesSampler(
                 "uniform",

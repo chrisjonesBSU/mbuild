@@ -89,7 +89,7 @@ def check_packmol_args(custom_args):
         if key not in allowed_args:
             raise ValueError(
                 f"PACKMOL argument {key} is not usable in `packmol_args`. "
-                f"Availble arguments that can be set are {allowed_args}."
+                f"Available arguments that can be set are {allowed_args}."
                 "Only file-level arguments can be set with `packmol_args`."
                 "See https://m3g.github.io/Packmol.jl/stable/input_files/global_keywords/"
             )
@@ -304,7 +304,7 @@ def fill_box(
             else:
                 if compound_ratio is None:
                     raise ValueError(
-                        "Determing `n_compounds` from `density` and `box` for "
+                        "Determining `n_compounds` from `density` and `box` for "
                         "systems with more than one compound type requires "
                         "`compound_ratio`"
                     )
@@ -510,7 +510,7 @@ def fill_region(
     -------
     filled : mb.Compound
 
-    If using mulitple regions and compounds, the nth value in each list are used
+    If using multiple regions and compounds, the nth value in each list are used
     in order.
     For example, the third compound will be put in the third region using the
     third value in n_compounds.
@@ -812,7 +812,7 @@ def fill_sphere(
             else:
                 if compound_ratio is None:
                     raise ValueError(
-                        "Determing `n_compounds` from `density` for systems "
+                        "Determining `n_compounds` from `density` for systems "
                         "with more than one compound type requires"
                         "`compound_ratio`"
                     )

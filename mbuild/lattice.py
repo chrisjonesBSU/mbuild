@@ -299,7 +299,7 @@ class Lattice(object):
         """Ensure that the angles between the lattice_vectors are correct.
 
         Ensures that the angles input has an appropriate array size and each
-        components is in an acceptatble range. Additional NumPy errors can
+        components is in an acceptable range. Additional NumPy errors can
         also occur due to the conversion to a numpy array.
 
         Raises

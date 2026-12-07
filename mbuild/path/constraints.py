@@ -15,8 +15,8 @@ class Constraint:
 
     `is_inside` is expected to return a mask of booleans.
 
-    The existing contraints of CuboidConstraint, SphereConstraint, and CylinderConstraint
-    call numba methods from their respectice `is_inside` method, but that is not a required
+    The existing constraints of CuboidConstraint, SphereConstraint, and CylinderConstraint
+    call numba methods from their respective `is_inside` method, but that is not a required
     implementation to design your own constraint.
     """
 

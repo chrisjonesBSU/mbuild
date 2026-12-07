@@ -8,7 +8,7 @@ logger = logging.getLogger(__name__)
 
 
 def get_second_point(state, existing_points, beads, check_path, next_step):
-    """Generate a secound point from the given first point using RandomWalkState.
+    """Generate a second point from the given first point using RandomWalkState.
 
     Candidates are generated around the chain tip using a batch of trial angles
     and vectors. If the walk uses ``link-linear`` connectivity and a previous
@@ -101,7 +101,7 @@ def get_second_point(state, existing_points, beads, check_path, next_step):
 
 
 def get_initial_point(state, existing_points, beads, check_path, next_step):
-    """Generate a starting pointt from a RandomWalkState.
+    """Generate a starting point from a RandomWalkState.
 
     The strategy for choosing a starting point depends on ``state.initial_point``:
 

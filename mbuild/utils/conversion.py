@@ -31,7 +31,7 @@ def RB_to_OPLS(
 
     Parameters
     ----------
-    c0, c1, c2, c3, c4, c5 : Ryckaert-Belleman coefficients (in kcal/mol)
+    c0, c1, c2, c3, c4, c5 : Ryckaert-Bellemans coefficients (in kcal/mol)
     error_tolerance : float, default=1e-4
         The acceptable absolute tolerance between the RB to OPLS conversion.
         Any value entered is converted to an absolute value.
@@ -55,9 +55,9 @@ def RB_to_OPLS(
     (c0 + c1 + c2 + c3 + c4 + c5) must equal zero, to have the exact
     energies represented in the dihedral.
 
-    NOTE: fO IS TYPICALLY NOT IN THE OPLS DIHEDRAL EQUATION AND IS
+    NOTE: f0 IS TYPICALLY NOT IN THE OPLS DIHEDRAL EQUATION AND IS
     ONLY USED TO TEST IF THIS FUNCTION CAN BE UTILIZED, AND
-    DETERMINE THE fO VALUE FOR LATER ENERGY SCALING IN MOLECULAR DYNAMICS
+    DETERMINE THE f0 VALUE FOR LATER ENERGY SCALING IN MOLECULAR DYNAMICS
     (MD) SIMULATIONS. THIS FUNCTION TESTS IF f0 IS ZERO (f0=0).
 
     .. warning:: The :math:`\frac{f_{0}}{2}` term is the constant for the OPLS dihedral equation.
@@ -132,7 +132,7 @@ def OPLS_to_RB(f0, f1, f2, f3, f4, error_tolerance=1e-4):
 
     Notes
     -----
-    NOTE: fO IS TYPICALLY NOT IN THE OPLS DIHEDRAL EQUATION (i.e., f0=0).
+    NOTE: f0 IS TYPICALLY NOT IN THE OPLS DIHEDRAL EQUATION (i.e., f0=0).
 
     .. warning:: The :math:`\frac{f_{0}}{2}` term is the constant for the OPLS dihedral equation,
         which is and added to a constant for the RB torsions equation via the c0 coefficient.
@@ -194,7 +194,7 @@ def RB_to_CHARMM(c0, c1, c2, c3, c4, c5):
 
     Parameters
     ----------
-    c0, c1, c2, c3, c4, c5 : Ryckaert-Belleman coefficients (in kcal/mol)
+    c0, c1, c2, c3, c4, c5 : Ryckaert-Bellemans coefficients (in kcal/mol)
 
     n0 = 0
     n1 = 1

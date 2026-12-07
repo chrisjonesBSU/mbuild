@@ -1,5 +1,5 @@
 """Utility functions (mostly numba) for mbuild path generation.
-These methods are primarly used by other functions and classes in mbuild.Path and
+These methods are primarily used by other functions and classes in mbuild.Path and
 should rarely need to be called directly by users.
 """
 

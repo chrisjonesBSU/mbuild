@@ -435,7 +435,7 @@ def angle_table_from_sampler(sampler, n_bins=100, jacobian=True, n_samples=500_0
         prob = prob / np.clip(np.sin(theta), 1e-6, None)
 
     # U(theta) = -kTlog(P(theta)) --> Assume kT = 1
-    # TODO: Possibly add kT parameter for paramaterized Boltzmann sampling.
+    # TODO: Possibly add kT parameter for parameterized Boltzmann sampling.
     U = -1 * np.log(prob)
 
     # Beyond the sampled range the density is noise, and dividing it by a small

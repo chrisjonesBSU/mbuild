@@ -443,7 +443,7 @@ class HoomdSimulation(hoomd.simulation.Simulation):
 
         Notes:
         ------
-        Energies are calcualted from the last snapshot of the simulation,
+        Energies are calculated from the last snapshot of the simulation,
         and use the forces and integrator from the last simulation call.
         Therefore, the values from multiple simulation calls may not be
         directly comparable when changing the underlying forces or

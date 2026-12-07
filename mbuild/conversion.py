@@ -171,7 +171,7 @@ def load_object(
     coords_only : bool, optional, default=False
         Only load the coordinates into existing compound.
     infer_hierarchy : bool, optional, default=True
-        If True, infer hiereachy from chains and residues
+        If True, infer hierarchy from chains and residues
     **kwargs : keyword arguments
         Keyword arguments passed to mdTraj for loading
 
@@ -346,7 +346,7 @@ def load_rdkit_smiles(
         )
     if not compound:
         raise ValueError(
-            "Expected SMILES loading backend 'rdkit' failed to load any compouds."
+            "Expected SMILES loading backend 'rdkit' failed to load any compounds."
             f"Check the SMILES string of .smi file passed to {smiles_or_filename=}"
         )
     return compound
@@ -364,7 +364,7 @@ def load_file(
     """Load from file into an mBuild Compound.
 
     Loading and converting a topology to mb.Compound from file. User can specify
-    a prefered backend, or else it will be handled by a default backend based on
+    a preferred backend, or else it will be handled by a default backend based on
     the file extension.
 
     Parameters
@@ -566,7 +566,7 @@ def from_parmed(
     coords_only : bool, optional, default=False
         Set preexisting atoms in compound to coordinates given by structure.
     infer_hierarchy : bool , optional, default=True
-        If True, infer compound hierarchy from chain and reisdues
+        If True, infer compound hierarchy from chain and residues
 
     Returns
     -------
@@ -1043,7 +1043,7 @@ def save(
         against Compound.name.
     **kwargs : dict, optional
         Depending on the file extension these will be passed to either
-        GMSO's intenral writers or `parmed.Structure.save`.
+        GMSO's internal writers or `parmed.Structure.save`.
         See https://github.com/mosdef-hub/gmso/tree/main/gmso/formats
         See https://parmed.github.io/ParmEd/html/structobj/parmed.structure.
         Structure.html#parmed.structure.Structure.save

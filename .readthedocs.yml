@@ -7,7 +7,7 @@ conda:
 build:
   os: ubuntu-24.04
   tools:
-    python: "mambaforge-latest"
+    python: "mambaforge-23.11"
 sphinx:
   builder: html
   configuration: docs/conf.py

@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 def write_poscar(compound, filename, lattice_constant=1.0, coord_style="cartesian"):
     """Write a VASP POSCAR file from a Compound.
 
-    See //https://www.vasp.at formore information.
+    See https://www.vasp.at for more information.
 
     Parameters
     ----------

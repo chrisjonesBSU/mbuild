@@ -278,7 +278,7 @@ class Triangle2DPattern(Pattern):
     Generate a square grid of dimensions n by m, then shifts points accordingly to generate
     a triangular arrangement. shift='n' means shifting occurs in the x direction, where the
     code shift every other row in the range specified by 'm', and vice versa for shift='m'.
-    By default, shifting will be half the distance betwen neighboring points in the direction
+    By default, shifting will be half the distance between neighboring points in the direction
     of shifting.
 
     Notes
@@ -339,7 +339,7 @@ class Triangle2DPattern(Pattern):
 class SpherePattern(Pattern):
     """Generate N evenly distributed points on the unit sphere.
 
-    Sphere is centered at the origin. Alrgorithm based on the 'Golden Spiral'.
+    Sphere is centered at the origin. Algorithm based on the 'Golden Spiral'.
 
     Code by Chris Colbert from the numpy-discussion list:
     http://mail.scipy.org/pipermail/numpy-discussion/2009-July/043811.html

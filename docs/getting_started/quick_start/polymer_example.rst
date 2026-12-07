@@ -9,7 +9,7 @@ Import the required mbuild packages.
 .. code:: ipython3
 
     import mbuild as mb
-    from mbuild.lib.recipes.polymer import Polymer
+    from mbuild import Polymer
 
 
 

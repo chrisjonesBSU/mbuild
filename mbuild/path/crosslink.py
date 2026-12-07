@@ -642,7 +642,7 @@ def _filter_initial_backbones(path, backbone_name, backbone_degree):
         Specification of site backbone degree.
         If is an integer, this argument is used for the maximum allowed degree.
         The minimum value is set to 0.
-        If an iterable is passed, assume the first value is the minumimum
+        If an iterable is passed, assume the first value is the minimum
         and the second is the maximum value, inclusive.
 
     Returns

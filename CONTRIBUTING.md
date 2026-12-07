@@ -15,7 +15,7 @@ choices that allow flexibility.
 # Version control
 
 We currently use the "standard" Pull Request model. Contributions should be implemented on feature branches of forks.
-Please try to keep the `master` branch of your fork up-to-date with the `master` branch of the main repository.
+Please try to keep the `main` branch of your fork up-to-date with the `main` branch of the main repository.
 
 ## Propose a single set of related changes
 
@@ -33,17 +33,33 @@ It is important to have a consistent style throughout the source code. The follo
 * Lines do not end with whitespace
 * For other details, refer to [PEP8](https://www.python.org/dev/peps/pep-0008)
 
-We use [pre-commit](https://pre-commit.com/) to automatically check our code style. Pre-commit is included in the dev environment and its git hooks can be installed using:
+We use [pre-commit](https://pre-commit.com/) to check and format code with [ruff](https://docs.astral.sh/ruff/) and
+[isort](https://pycqa.github.io/isort/). Pre-commit is included in the dev environment and its git hooks can be installed using:
 
 ```bash
 pre-commit install
 ```
+
+The same hooks run on every pull request through pre-commit.ci, which pushes a commit with any fixes it can make on its own.
 
 ## Document code with comments
 
 All public-facing functions should have docstrings using the numpy style. This includes concise paragraph-style description
 of what the class or function does, relevant limitations and known issues, and descriptions of arguments. Internal functions
 can have simple one-liner docstrings.
+
+## Update the documentation
+
+The API reference in `docs/api` lists each public class and function by name, so a new public function or class will not
+appear in the documentation until it is added to the matching page there. If your change alters how a feature is used,
+also update any tutorial or guide in `docs` that shows it. To build the docs locally:
+
+```bash
+cd docs
+conda env create -f docs-env.yml
+conda activate mbuild-docs
+make html
+```
 
 
 # Tests

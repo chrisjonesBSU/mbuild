@@ -1,24 +1,33 @@
 name: mbuild-docs
 channels:
-  - jaimergp/label/unsupported-cudatoolkit-shim
   - conda-forge
 dependencies:
-  - ele
-  - numpy
-  - python=3.11
-  - ipython
-  - boltons
+  - python=3.12
+  - numpy>=2.0,<2.6
+  - ele>=0.2.0
+  - packmol>=100.4.0
+  - cgsmiles>=1.0.2
+  - gmso>=0.17
+  - garnett>=0.7.1
+  - numba
+  - parmed>=3.4.3
+  - pycifrw
+  - rdkit>=2021
+  - scipy
   - networkx
-  - gmso
-  - lark
-  - mock
+  - treelib
+  - boltons
+  - ipython
   - cairosvg
-  - requests
-  - lxml
-  - numpydoc
-  - sphinx<8.0
-  - sphinx_rtd_theme
-  - sphinxcontrib-svg2pdfconverter[CairoSVG]
-  - widgetsnbextension
-  - nbsphinx
+  - setuptools
   - pip
+  - pip:
+    - sphinx >= 8.1
+    - sphinx-rtd-theme >= 3.0
+    - sphinx-copybutton >= 0.5
+    - sphinx-autodoc-typehints >= 2.3
+    - numpydoc >= 1.8
+    - nbsphinx >= 0.9
+    - sphinxcontrib-svg2pdfconverter >= 1.2
+    - mock >= 5.0
+    - myst-parser >= 4.0

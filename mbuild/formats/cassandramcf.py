@@ -198,7 +198,7 @@ def _id_rings_fragments(structure):
     )
 
     if len(structure.bonds) == 0:
-        logger.info("No bonds found. Cassandra will interpet this as a rigid species")
+        logger.info("No bonds found. Cassandra will interpret this as a rigid species")
         in_ring = [False] * len(structure.atoms)
         frag_list = []
         frag_conn = []

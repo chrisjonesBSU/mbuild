@@ -1,4 +1,4 @@
-"""mBuild utilites for geometrical operations."""
+"""mBuild utilities for geometrical operations."""
 
 import numpy as np
 
@@ -40,7 +40,7 @@ def bounding_box(xyz):
     # example: all z values are 0.0
     # from: https://stackoverflow.com/a/14860884
     # steps: create mask array comparing first value in each column
-    # use np.all with axis=0 to do row columnar comparision
+    # use np.all with axis=0 to do row columnar comparison
     has_dimension = [True, True, True]
     if not is_one_particle:
         missing_dimensions = np.all(
@@ -82,7 +82,7 @@ def coord_shift(xyz, box):
     xyz : numpy.array, shape=(N,3)
         Coordinates
     box : numpy.array, shape=(N,3)
-        Array specifing the box lengths, e.g., [Lx, Ly, Lz]
+        Array specifying the box lengths, e.g., [Lx, Ly, Lz]
 
     Returns
     -------

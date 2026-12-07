@@ -77,8 +77,6 @@ orientation.
 
             # Rotate the hydrogens
             theta = 0.5 * (180 - 109.5) * np.pi / 180
-            #mb.rotate(self['HC'][0], theta, around=[0, 1, 0])
-            #mb.rotate(self['HC'][1], -theta, around=[0, 1, 0])
             self['HC'][0].rotate( theta, around=[0, 1, 0])
             self['HC'][1].rotate(-theta, around=[0, 1, 0])
 
@@ -214,7 +212,7 @@ The indices are explicitly selected, so the molecule builds out in the proper di
 .. code:: ipython3
 
     import mbuild as mb
-    from mbuild.lib.recipes.polymer import Polymer
+    from mbuild import Polymer
 
     comp = mb.load('C', smiles=True) # mBuild compound of the monomer unit
     chain = Polymer()
@@ -237,7 +235,7 @@ The indices are explicitly selected, so the molecule builds out in the proper di
 
 .. code:: ipython3
 
-    from mbuild.lib.recipes.polymer import Polymer
+    from mbuild import Polymer
     import mbuild as mb
 
     comp_1 = mb.load('C', smiles=True)

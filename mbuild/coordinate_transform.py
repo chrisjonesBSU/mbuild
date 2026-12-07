@@ -225,7 +225,7 @@ class AxisTransform(CoordinateTransform):
         B = np.eye(4)
         B[0:3, 0:3] = np.vstack((newx, newy, newz))
 
-        # The concatentaion of translation and rotation.
+        # The concatenation of translation and rotation.
         B_tr = np.dot(B, T_tr)
 
         super(AxisTransform, self).__init__(B_tr)
