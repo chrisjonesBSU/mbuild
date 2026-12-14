@@ -491,13 +491,17 @@ def dihedral_table_from_sampler(sampler, n_bins=100, n_samples=500_000):
     return phi, U, tau
 
 
-def _mean_bond_length(path):
+def _mean_bond_length(path, box_lengths=None, pbc=None):
     """Return the mean center-to-center distance over the path's bonds.
 
     Parameters
     ----------
     path : mbuild.path.build.Path
         Path whose coordinates and bond_graph define the bonds.
+    box_lengths : array-like of 3 floats, optional
+        Box lengths used for the minimum image on periodic axes.
+    pbc : array-like of 3 bools, optional
+        Periodic axes. Bonds are measured at their minimum image along these.
 
     Returns
     -------
@@ -510,12 +514,17 @@ def _mean_bond_length(path):
         If the path has no bonds, so no length can be derived. Pass radius
         and bond_length explicitly through build_path_ff instead.
     """
-    coords = np.asarray(path.coordinates)
+    coords = np.asarray(path.coordinates, dtype=float)
     edges = list(path.bond_graph.edges())
     if not edges:
         raise ValueError(
             "Cannot derive a bond length from a path with no bonds. "
             "Use build_path_ff with explicit radius and bond_length."
         )
-    lengths = [float(np.linalg.norm(coords[u] - coords[v])) for u, v in edges]
-    return float(np.mean(lengths))
+    u, v = np.asarray(edges).T
+    bonds = coords[v] - coords[u]
+    if box_lengths is not None and pbc is not None:
+        pbc = np.asarray(pbc, dtype=bool)
+        lengths = np.asarray(box_lengths, dtype=float)[pbc]
+        bonds[:, pbc] -= np.round(bonds[:, pbc] / lengths) * lengths
+    return float(np.mean(np.linalg.norm(bonds, axis=1)))
