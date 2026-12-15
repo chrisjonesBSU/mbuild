@@ -1078,6 +1078,24 @@ class TestHoomdSimulation(BaseTest):
         assert np.all(np.abs(path.coordinates[:, periodic]) <= L / 2 + 1e-4)
 
     @pytest.mark.skipif(not has_hoomd, reason="hoomd is not installed")
+    def test_relax_path_off_center_non_periodic_axis(self):
+        """An off-center path is not wrapped across a non-periodic axis."""
+        from mbuild.path.build import Path
+        from mbuild.path.constraints import CuboidConstraint
+
+        z = np.arange(-4.5, 0.51, 0.25)  # off-center along the non-periodic z axis
+        coords = np.zeros((len(z), 3))
+        coords[:, 2] = z
+        path = Path(coords)
+        path.form_linear_bond_graph()
+        box = CuboidConstraint(10, 10, 10, pbc=(True, True, False))
+
+        path.relax(bead_radius=0.22, bond_length=0.25, steps=500, box=box)
+        raw = np.linalg.norm(np.diff(path.coordinates.astype(float), axis=0), axis=1)
+        assert raw.max() < 0.3
+        assert path.coordinates[:, 2].min() < -4
+
+    @pytest.mark.skipif(not has_hoomd, reason="hoomd is not installed")
     def test_relax_path_rejects_infinite_periodic_box(self):
         from mbuild.path.build import straight_line
         from mbuild.path.constraints import CuboidConstraint

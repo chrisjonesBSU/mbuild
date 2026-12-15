@@ -1561,9 +1561,13 @@ def hard_sphere_random_walk(
 def _relax_box(box, coordinates, pad):
     """Return the orthorhombic box lengths and periodic axes used to relax a path.
 
-    Periodic axes keep the volume's length. Non-periodic axes span the path's
-    coordinates plus ``pad`` on each side, since HOOMD boxes are periodic on
-    every axis.
+    Periodic axes keep the volume's length. HOOMD boxes are periodic on every
+    axis, so each non-periodic axis is made wide enough that the path's
+    coordinates, plus ``pad`` on each side, fit inside a box centered on the
+    origin. ``HoomdSimulation`` reads coordinates in a centered box, or in one
+    with a corner at the origin, and wraps any that fall outside it; sizing
+    from the span alone would let an off-center path wrap across a
+    non-periodic axis.
     """
     if isinstance(box, CuboidConstraint):
         lengths, pbc = box.box_lengths, box.pbc
@@ -1583,8 +1587,8 @@ def _relax_box(box, coordinates, pad):
         raise ValueError(f"box must have three lengths, got {lengths}.")
     if np.any(~np.isfinite(lengths[pbc])):
         raise ValueError("Periodic axes of box must have finite lengths.")
-    span = np.ptp(coordinates, axis=0)
-    lengths[~pbc] = span[~pbc] + 2 * pad
+    extent = np.abs(np.asarray(coordinates, dtype=float)).max(axis=0)
+    lengths[~pbc] = 2 * (extent[~pbc] + pad)
     return lengths.tolist(), pbc
 
 
