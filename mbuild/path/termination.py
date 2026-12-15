@@ -419,3 +419,21 @@ class EndToEndDistance(Terminator):
             self._is_met = True
             return True
         return False
+
+
+class DeadEnd(Terminator):
+    """A safeguard that triggers when a `mbuild.path.bias.Rosenbluth` bias finds no free candidate.
+
+    Parameters
+    ----------
+    bias : mbuild.path.bias.Rosenbluth, required
+        The bias passed to the same hard_sphere_random_walk.
+    """
+
+    def __init__(self, bias):
+        self.bias = bias
+        super().__init__(is_target=False)
+
+    def is_met(self, coordinates, names):
+        self._is_met = self.bias.dead_end
+        return self._is_met

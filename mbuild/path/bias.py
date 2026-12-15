@@ -2,6 +2,9 @@
 
 import numpy as np
 
+from mbuild.path.path_utils import (
+    check_path,
+)
 from mbuild.path.path_utils import target_density as _target_density_cpu
 from mbuild.path.path_utils import (
     target_sq_distances as _target_sq_distances_cpu,
@@ -440,3 +443,80 @@ class AvoidDirection(Bias):
         # Larger dot product = better alignment with target, sort ascending (np default)
         sort_idx = np.argsort(scores)
         return candidates[sort_idx]
+
+
+class Rosenbluth(Bias):
+    """Select candidates uniformly among the non-overlapping ones and accumulate the Rosenbluth weight.
+
+    Each step multiplies the walk's weight by ``n_free / trial_batch_size``.
+    Pair with `mbuild.path.termination.DeadEnd` so a step with no free
+    candidate ends the walk, giving it zero weight.
+
+    Attributes
+    ----------
+    log_weight : float
+        Log Rosenbluth weight of the most recent walk, -inf if it hit a dead end.
+        The placement of the walk's first site is not weighted.
+    dead_end : bool
+        True if the most recent step had no free candidate.
+    """
+
+    def __init__(self):
+        super().__init__(weight=1.0)
+        self.log_weight = 0.0
+        self.dead_end = False
+
+    def _attach_path(self, path, state):
+        super()._attach_path(path, state)
+        self.log_weight = 0.0
+        self.dead_end = False
+
+    def __call__(self, candidates, coordinates, names):
+        """Return the selected candidate, or no candidates if none are free.
+
+        Parameters
+        ----------
+        candidates : np.ndarray (N,3), required
+            Array of coordinates candidate sites for the next site in a random walk.
+        coordinates : np.ndarray (N,3), required
+            Array of coordinates for all previously accepted sites in a random walk.
+        names : np.ndarray (N), required
+            Array of site names for all previously accepted sites in a random walk.
+
+        Returns
+        -------
+        candidates : np.ndarray (1,3) or (0,3)
+        """
+        state = self.state
+        n_placed = state.count - state.init_count
+        if n_placed == 0:
+            return candidates
+        if n_placed == 1:  # The first pair of sites may be retried
+            self.log_weight = 0.0
+            self.dead_end = False
+        # coordinates[-1] is the site candidates bond to at every call site
+        existing_points = coordinates
+        if state.include_compound:
+            existing_points = np.concat((coordinates, state.include_compound.xyz))
+        excluded_indices = np.array([len(coordinates) - 1], dtype=np.int64)
+        free = np.flatnonzero(
+            [
+                check_path(
+                    existing_points=existing_points,
+                    new_point=xyz,
+                    radius=state.radius,
+                    tolerance=state.tolerance,
+                    pbc=state.pbc,
+                    box_lengths=state.box_lengths,
+                    excluded_indices=excluded_indices,
+                )
+                for xyz in candidates
+            ]
+        )
+        if free.size == 0:
+            # A failed second site retries the first pair rather than ending the walk
+            self.dead_end = n_placed > 1
+            self.log_weight = -np.inf
+            return candidates[:0]
+        self.log_weight += np.log(free.size / state.trial_batch_size)
+        return candidates[[self.rng.choice(free)]]

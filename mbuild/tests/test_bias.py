@@ -5,13 +5,16 @@ from mbuild.path.bias import (
     AvoidCoordinate,
     AvoidDirection,
     AvoidType,
+    Rosenbluth,
     TargetCoordinate,
     TargetDirection,
     TargetType,
 )
 from mbuild.path.build import hard_sphere_random_walk
-from mbuild.path.constraints import CuboidConstraint
+from mbuild.path.constraints import CuboidConstraint, SphereConstraint
+from mbuild.path.path_utils import check_path
 from mbuild.path.termination import (
+    DeadEnd,
     NumAttempts,
     NumSites,
     Termination,
@@ -473,3 +476,71 @@ class TestBias(BaseTest):
         bias.state = _State()
         bias._target_sq_distances = target_sq_distances
         assert bias._adaptive_weight(current) == pytest.approx(1.0)
+
+    def test_rosenbluth_ideal_chain(self):
+        bias = Rosenbluth()
+        path = hard_sphere_random_walk(
+            termination=Termination([NumSites(20), DeadEnd(bias)]),
+            bond_length=1.0,
+            radius=1e-3,
+            bias=bias,
+            seed=3,
+        )
+        assert len(path) == 20
+        assert bias.log_weight == 0.0
+        assert not bias.dead_end
+
+    def test_rosenbluth_dead_end(self):
+        bias = Rosenbluth()
+        path = hard_sphere_random_walk(
+            termination=Termination([NumSites(500), DeadEnd(bias), NumAttempts(1e4)]),
+            bond_length=0.25,
+            radius=0.22,
+            volume_constraint=SphereConstraint(radius=0.6, center=(0, 0, 0)),
+            initial_point=(0, 0, 0),
+            bias=bias,
+            seed=3,
+        )
+        assert len(path) == 0
+        assert bias.dead_end
+        assert bias.log_weight == -np.inf
+
+    def test_rosenbluth_matches_rejection_sampling(self):
+        """Weighted <Re^2> matches ideal chains rejected on overlap; unweighted does not."""
+        n_sites, radius, n_walks = 30, 1.2, 2000
+        log_weights, re2 = [], []
+        for seed in range(n_walks):
+            bias = Rosenbluth()
+            path = hard_sphere_random_walk(
+                termination=Termination([NumSites(n_sites), DeadEnd(bias)]),
+                bond_length=1.0,
+                radius=radius,
+                bias=bias,
+                trial_batch_size=2,
+                seed=seed,
+            )
+            log_weights.append(bias.log_weight)
+            if len(path) == 0:  # Dead end, zero weight
+                re2.append(0.0)
+                continue
+            re2.append(np.sum((path.coordinates[-1] - path.coordinates[0]) ** 2))
+        log_weights, re2 = np.array(log_weights), np.array(re2)
+        weights = np.exp(log_weights - log_weights.max())
+        weighted = np.sum(weights * re2) / np.sum(weights)
+        unweighted = re2[weights > 0].mean()
+
+        accepted = []
+        for seed in range(n_walks):
+            path = hard_sphere_random_walk(
+                termination=n_sites, bond_length=1.0, radius=1e-3, seed=seed
+            )
+            xyz = path.coordinates.astype(np.float64)
+            if all(
+                check_path(xyz[: i - 1], xyz[i], radius, 1e-5)
+                for i in range(2, n_sites)
+            ):
+                accepted.append(np.sum((xyz[-1] - xyz[0]) ** 2))
+        reference = np.mean(accepted)
+        sem = np.std(accepted) / np.sqrt(len(accepted))
+        assert abs(weighted - reference) < 2 * sem
+        assert reference - unweighted > 3 * sem
