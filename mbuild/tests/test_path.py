@@ -260,6 +260,18 @@ class TestPaths(BaseTest):
             path.coordinates, np.array([[0, 0, 0], [1, 0, 0], [4, 0, 0]])
         )
 
+    def test_remove_trailing_nodes(self):
+        path = straight_line(spacing=1, N=6, direction=(1, 0, 0))
+        path.remove_nodes(range(3, 6))
+
+        assert len(path) == 3
+        assert len(path.beads) == 3
+        assert list(path.bond_graph.nodes) == [0, 1, 2]
+        assert set(path.bond_graph.edges()) == {(0, 1), (1, 2)}
+        assert np.allclose(
+            path.coordinates, np.array([[0, 0, 0], [1, 0, 0], [2, 0, 0]])
+        )
+
 
 class TestRandomWalk(BaseTest):
     def test_extend_coordinates(self):
@@ -735,6 +747,26 @@ class TestRandomWalk(BaseTest):
         )
         assert len(path1.coordinates) == len(path2.coordinates)
         assert np.allclose(path1.coordinates, path2.coordinates, atol=1e-6)
+
+    @pytest.mark.parametrize(
+        "constraint",
+        [
+            CuboidConstraint(Lx=6, Ly=6, Lz=6),
+            SphereConstraint(center=(0, 0, 0), radius=3),
+            CylinderConstraint(radius=3, height=6),
+        ],
+    )
+    def test_sample_candidates_fewer_points_than_k(self, constraint):
+        points = np.array([[0.5, 0.5, 0.5], [1.0, 1.0, 1.0]])
+        candidates = constraint.sample_candidates(
+            points, n_candidates=100, buffer=0.1, k=10, rng=np.random.default_rng(3)
+        )
+        assert candidates.shape == (100, 3)
+        assert constraint.is_inside(candidates, buffer=0.1).all()
+        farthest = np.linalg.norm(
+            candidates[:, None, :] - points[None, :, :], axis=2
+        ).max(axis=1)
+        assert np.all(np.diff(farthest) <= 1e-9)
 
     def test_walk_inside_cube(self):
         path = Path()
