@@ -5,7 +5,7 @@ from itertools import product
 import numpy as np
 
 from mbuild import clone
-from mbuild.coordinate_transform import force_overlap
+from mbuild.coordinate_transform import angle, force_overlap, unit_vector
 from mbuild.utils.validation import assert_port_exists
 
 __all__ = [
@@ -31,17 +31,17 @@ class Pattern:
     ----------
     points : array or np.array
          Positions of molecules in surface or space
-    orientations : dict, optional, default=None
-         Orientations of ports
     scale : float, optional, default=None
          Scaling factor for the original pattern
     """
 
-    def __init__(self, points, orientations=None, scale=None, **kwargs):
+    def __init__(self, points, scale=None, **kwargs):
+        if "orientations" in kwargs:
+            raise TypeError(
+                "Pattern no longer accepts `orientations`. Pass `orientation` and "
+                "`compound_port` to Pattern.apply() instead."
+            )
         self.points = points
-        if orientations is None:
-            orientations = {}
-        self.orientations = orientations
         if scale is not None:
             self.scale(scale)
 
@@ -63,45 +63,70 @@ class Pattern:
             isotropically. If np.ndarray, scale each direction independently
         """
         self.points *= np.asarray([by])
-        self._adjust_ports()
 
-    def _adjust_ports(self):
-        """Adjust ports according to the provided orientations."""
-        for ports in self.orientations.values():
-            for port, point in zip(ports, self.points):
-                port.translate(point)
+    def apply(self, compound, orientation=None, compound_port=None):
+        """Place a copy of a Compound at each point of the Pattern.
 
-    def apply(self, compound, orientation="", compound_port=""):
-        """Arrange copies of a Compound as specified by the Pattern.
+        Without `compound_port`, each copy is translated by its point.
+        With `compound_port`, each copy is rotated so that port points along
+        `orientation`, then translated so the port's center sits on the point.
 
         Parameters
         ----------
         compound : mb.Compound
-            mb.Compound to be applied new pattern
-        orientation : dict, optional, default=''
-            New orientations for ports in compound
-        compound_port : list, optional, default=None
-            Ports to be applied new orientations
+            The Compound to copy. It is not modified.
+        orientation : array-like, shape=(3,) or (n_points, 3), optional, default=None
+            Direction for `compound_port` on every copy, or one direction per
+            point. If None, each copy keeps the port's current direction.
+            Requires `compound_port`.
+        compound_port : str, optional, default=None
+            Label of the Port on `compound` that is placed on each point.
 
         Returns
         -------
-        compound : mb.Compound
-            mb.Compound with applied pattern
-        """
-        compounds = []
-        if self.orientations.get(orientation):
-            for port in self.orientations[orientation]:
-                new_compound = clone(compound)
-                new_port = new_compound.labels[compound_port]
-                (new_compound, new_port["up"], port["up"])
+        compounds : list of mb.Compound
+            One copy of `compound` per point, in the order of `points`.
 
-                compounds.append(new_compound)
-        else:
+        Raises
+        ------
+        ValueError
+            If `orientation` is given without `compound_port`, if
+            `compound_port` is not a Port label on `compound`, or if
+            `orientation` has the wrong shape or contains a zero vector.
+        """
+        if compound_port is None:
+            if orientation is not None:
+                raise ValueError("`orientation` requires `compound_port`.")
+            compounds = []
             for point in self.points:
                 new_compound = clone(compound)
                 new_compound.translate(point)
-
                 compounds.append(new_compound)
+            return compounds
+
+        assert_port_exists(compound_port, compound)
+        if orientation is None:
+            orientations = [None] * len(self)
+        else:
+            orientations = np.asarray(orientation, dtype=float)
+            if orientations.shape == (3,):
+                orientations = np.tile(orientations, (len(self), 1))
+            if orientations.shape != (len(self), 3):
+                raise ValueError(
+                    "`orientation` must have shape (3,) or "
+                    f"({len(self)}, 3), got {np.shape(orientation)}."
+                )
+            if np.any(np.isclose(np.linalg.norm(orientations, axis=1), 0)):
+                raise ValueError("`orientation` cannot contain a zero vector.")
+
+        compounds = []
+        for point, direction in zip(self.points, orientations):
+            new_compound = clone(compound)
+            port = new_compound.labels[compound_port]
+            if direction is not None:
+                _align(new_compound, port.direction, direction)
+            new_compound.translate(point - port.center)
+            compounds.append(new_compound)
         return compounds
 
     def apply_to_compound(
@@ -184,6 +209,20 @@ class Pattern:
                     )
                     backfills.append(new_backfill)
         return guests, backfills
+
+
+def _align(compound, current, target):
+    """Rotate `compound` so the vector `current` points along `target`."""
+    current = unit_vector(current)
+    target = unit_vector(np.asarray(target, dtype=float))
+    axis = np.cross(current, target)
+    if np.allclose(axis, 0):
+        if np.dot(current, target) > 0:
+            return
+        axis = np.cross(current, [1, 0, 0])
+        if np.allclose(axis, 0):
+            axis = np.cross(current, [0, 1, 0])
+    compound.rotate(angle(current, target), axis)
 
 
 class Random2DPattern(Pattern):
@@ -343,6 +382,12 @@ class SpherePattern(Pattern):
 
     Code by Chris Colbert from the numpy-discussion list:
     http://mail.scipy.org/pipermail/numpy-discussion/2009-July/043811.html
+
+    Attributes
+    ----------
+    normals : np.ndarray, shape=(n, 3)
+        Outward unit normal at each point. Pass as `orientation` to
+        Pattern.apply() to point a port away from the sphere.
     """
 
     def __init__(self, n, **kwargs):
@@ -357,26 +402,7 @@ class SpherePattern(Pattern):
         y = r * np.sin(az)
         points = np.column_stack((x, y, z))
 
-        from mbuild.port import Port
-
-        if kwargs.get("orientations") is None:
-            ports = []
-            for point in points:
-                port = Port()
-                ports.append(port)
-                # Make the top of the port point toward the positive x axis.
-                port.spin(-np.pi / 2, [0, 0, 1])
-                # Raise up (or down) the top of the port in the z direction.
-                port.spin(-np.arcsin(point[2]), [0, 1, 0])
-                # Rotate the Port along the z axis.
-                port.spin(np.arctan2(point[1], point[0]), [0, 0, 1])
-                # Move the Port a bit away from the surface of the Sphere.
-                # translate(port, point + 0.07)
-            kwargs["orientations"] = {"normal": ports}
-        else:
-            raise NotImplementedError(
-                "Custom orientation support is not yet implemented."
-            )
+        self.normals = points.copy()
         super().__init__(points=points, **kwargs)
 
 

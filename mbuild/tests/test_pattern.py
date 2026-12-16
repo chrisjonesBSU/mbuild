@@ -30,6 +30,77 @@ class TestPattern(BaseTest):
             for pos2 in chain_positions[i + 1 :]:
                 assert betacristobalite.min_periodic_distance(pos, pos2) < 1.5
 
+    def test_apply(self, ch3):
+        pattern = mb.Grid3DPattern(2, 3, 2, scale=2.0)
+        original_xyz = ch3.xyz.copy()
+        compounds = pattern.apply(ch3)
+
+        assert len(compounds) == len(pattern)
+        assert np.allclose(ch3.xyz, original_xyz)
+        for compound, point in zip(compounds, pattern.points):
+            assert compound is not ch3
+            assert compound.n_particles == ch3.n_particles
+            assert np.allclose(compound.xyz, original_xyz + point)
+
+    def test_apply_with_orientation(self, ch3):
+        pattern = mb.Random2DPattern(20, seed=1, scale=10)
+        original_xyz = ch3.xyz_with_ports.copy()
+        compounds = pattern.apply(ch3, orientation=[0, 0, 1], compound_port="up")
+
+        assert len(compounds) == len(pattern)
+        assert np.allclose(ch3.xyz_with_ports, original_xyz)
+        anchor_to_port = np.linalg.norm(ch3["up"].center - ch3[0].pos)
+        for compound, point in zip(compounds, pattern.points):
+            assert np.allclose(compound["up"].direction, [0, 0, 1])
+            assert np.allclose(compound["up"].center, point)
+            assert np.isclose(
+                np.linalg.norm(compound["up"].center - compound[0].pos),
+                anchor_to_port,
+            )
+
+    def test_apply_with_orientation_per_point(self, ch3):
+        pattern = mb.Grid2DPattern(2, 2)
+        start = ch3["up"].direction
+        orientations = [start, -start, [1, 0, 0], [1, 1, 1]]
+        compounds = pattern.apply(ch3, orientation=orientations, compound_port="up")
+
+        for compound, point, direction in zip(compounds, pattern.points, orientations):
+            direction = np.asarray(direction) / np.linalg.norm(direction)
+            assert np.allclose(compound["up"].direction, direction)
+            assert np.allclose(compound["up"].center, point)
+
+    def test_apply_sphere_normals(self, ch3):
+        pattern = mb.SpherePattern(30, scale=2.0)
+        assert np.allclose(np.linalg.norm(pattern.normals, axis=1), 1)
+        compounds = pattern.apply(ch3, orientation=pattern.normals, compound_port="up")
+
+        for compound, point, normal in zip(compounds, pattern.points, pattern.normals):
+            assert np.allclose(compound["up"].direction, normal)
+            assert np.allclose(compound["up"].center, point)
+
+    def test_apply_port_without_orientation(self, ch3):
+        pattern = mb.Grid3DPattern(2, 2, 2)
+        compounds = pattern.apply(ch3, compound_port="up")
+
+        for compound, point in zip(compounds, pattern.points):
+            assert np.allclose(compound["up"].direction, ch3["up"].direction)
+            assert np.allclose(compound["up"].center, point)
+
+    def test_apply_errors(self, ch3):
+        pattern = mb.Grid2DPattern(2, 2)
+        with pytest.raises(ValueError, match="requires `compound_port`"):
+            pattern.apply(ch3, orientation=[0, 0, 1])
+        with pytest.raises(ValueError, match="No port named"):
+            pattern.apply(ch3, orientation=[0, 0, 1], compound_port="bogus")
+        with pytest.raises(ValueError, match="must have shape"):
+            pattern.apply(ch3, orientation=[[0, 0, 1]] * 3, compound_port="up")
+        with pytest.raises(ValueError, match="zero vector"):
+            pattern.apply(ch3, orientation=[0, 0, 0], compound_port="up")
+
+    def test_orientations_argument_removed(self):
+        with pytest.raises(TypeError, match="orientations"):
+            mb.Random2DPattern(10, orientations={"up": []})
+
     def test_random_2d(self):
         pattern = mb.Random2DPattern(100)
         assert len(pattern) == 100
