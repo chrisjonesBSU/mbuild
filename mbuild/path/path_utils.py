@@ -138,96 +138,6 @@ def target_sq_distances(
     pbc=None,
     box_lengths=None,
 ):
-    """Return squared distances from target_coordinate to new_points."""
-    if pbc is None:
-        pbc = np.array([False, False, False], dtype=np.bool_)
-    if box_lengths is None:
-        box_lengths = np.array([np.inf, np.inf, np.inf], dtype=np.float32)
-    n_points = new_points.shape[0]
-    sq_distances = np.empty(n_points, dtype=np.float32)
-    for i in range(n_points):
-        dx = target_coordinate[0] - new_points[i, 0]
-        dy = target_coordinate[1] - new_points[i, 1]
-        dz = target_coordinate[2] - new_points[i, 2]
-        # Apply PBC per-axis
-        if pbc[0]:
-            dx -= np.round(dx / box_lengths[0]) * box_lengths[0]
-        if pbc[1]:
-            dy -= np.round(dy / box_lengths[1]) * box_lengths[1]
-        if pbc[2]:
-            dz -= np.round(dz / box_lengths[2]) * box_lengths[2]
-        sq_distances[i] = dx * dx + dy * dy + dz * dz
-    return sq_distances
-
-
-@njit(cache=True, fastmath=True)
-def local_density(candidate, target_coords, r_cut):
-    """Return number of target-type sites within r_cut of candidate."""
-    r2_cut = r_cut * r_cut
-    density = 0
-    for i in range(target_coords.shape[0]):
-        dx = candidate[0] - target_coords[i, 0]
-        dy = candidate[1] - target_coords[i, 1]
-        dz = candidate[2] - target_coords[i, 2]
-        dist2 = dx * dx + dy * dy + dz * dz
-        if dist2 < r2_cut:
-            density += 1
-    return density
-
-
-@njit(cache=True, fastmath=True)
-def target_density(candidates, target_coords, r_cut):
-    """For a batch of candidate sites, calculate local density of target site-types."""
-    n = candidates.shape[0]
-    out = np.empty(n, dtype=np.float32)
-    for i in range(n):
-        out[i] = local_density(candidates[i], target_coords, r_cut)
-    return out
-
-
-@njit(cache=True, fastmath=True)
-def norm(vec):
-    """Use in place of np.linalg.norm inside of numba functions."""
-    s = 0.0
-    for i in range(vec.shape[0]):
-        s += vec[i] * vec[i]
-    return np.sqrt(s)
-
-
-@njit
-def compute_norms(vec):
-    """Compute norms for multiple vectors."""
-    n = vec.shape[0]
-    r_norm = np.zeros((n, 1))
-    for i in range(n):
-        r_norm[i, 0] = norm(vec[i])  # Call your norm function
-    return r_norm
-
-
-@njit(cache=True, fastmath=True)
-def rotate_vector(v, axis, theta):
-    """Rotate vector v around a normalized axis by angle theta using Rodrigues' formula."""
-    c = np.cos(theta)
-    s = np.sin(theta)
-    k = axis
-    k_dot_v = k[0] * v[0] + k[1] * v[1] + k[2] * v[2]
-    cross = np.zeros(3)
-    cross[0] = k[1] * v[2] - k[2] * v[1]
-    cross[1] = k[2] * v[0] - k[0] * v[2]
-    cross[2] = k[0] * v[1] - k[1] * v[0]
-    rotated = np.zeros(3)
-    for i in range(3):
-        rotated[i] = v[i] * c + cross[i] * s + k[i] * k_dot_v * (1 - c)
-    return rotated
-
-
-@njit(cache=True, fastmath=True)
-def calculate_sq_distances(
-    target_coordinate,
-    new_points,
-    pbc=None,
-    box_lengths=None,
-):
     """
     Return squared distances from target_coordinate to new_points.
 
@@ -266,6 +176,84 @@ def calculate_sq_distances(
             dz -= np.round(dz / box_lengths[2]) * box_lengths[2]
         sq_distances[i] = dx * dx + dy * dy + dz * dz
     return sq_distances
+
+
+@njit(cache=True, fastmath=True)
+def local_density(candidate, target_coords, r_cut, pbc=None, box_lengths=None):
+    """Return number of target-type sites within r_cut of candidate.
+
+    On axes where ``pbc`` is True, distances use the minimum image, which
+    requires ``r_cut`` to be less than half of ``box_lengths`` on those axes.
+    """
+    if pbc is None:
+        pbc = np.array([False, False, False], dtype=np.bool_)
+    if box_lengths is None:
+        box_lengths = np.array([np.inf, np.inf, np.inf], dtype=np.float32)
+    r2_cut = r_cut * r_cut
+    density = 0
+    for i in range(target_coords.shape[0]):
+        dist2 = 0.0
+        for j in range(3):
+            d = candidate[j] - target_coords[i, j]
+            if pbc[j]:
+                d -= np.round(d / box_lengths[j]) * box_lengths[j]
+            dist2 += d * d
+        if dist2 < r2_cut:
+            density += 1
+    return density
+
+
+@njit(cache=True, fastmath=True)
+def target_density(candidates, target_coords, r_cut, pbc=None, box_lengths=None):
+    """For a batch of candidate sites, calculate local density of target site-types.
+
+    ``pbc`` and ``box_lengths`` are passed to ``local_density``.
+    """
+    if pbc is None:
+        pbc = np.array([False, False, False], dtype=np.bool_)
+    if box_lengths is None:
+        box_lengths = np.array([np.inf, np.inf, np.inf], dtype=np.float32)
+    n = candidates.shape[0]
+    out = np.empty(n, dtype=np.float32)
+    for i in range(n):
+        out[i] = local_density(candidates[i], target_coords, r_cut, pbc, box_lengths)
+    return out
+
+
+@njit(cache=True, fastmath=True)
+def norm(vec):
+    """Use in place of np.linalg.norm inside of numba functions."""
+    s = 0.0
+    for i in range(vec.shape[0]):
+        s += vec[i] * vec[i]
+    return np.sqrt(s)
+
+
+@njit
+def compute_norms(vec):
+    """Compute norms for multiple vectors."""
+    n = vec.shape[0]
+    r_norm = np.zeros((n, 1))
+    for i in range(n):
+        r_norm[i, 0] = norm(vec[i])  # Call your norm function
+    return r_norm
+
+
+@njit(cache=True, fastmath=True)
+def rotate_vector(v, axis, theta):
+    """Rotate vector v around a normalized axis by angle theta using Rodrigues' formula."""
+    c = np.cos(theta)
+    s = np.sin(theta)
+    k = axis
+    k_dot_v = k[0] * v[0] + k[1] * v[1] + k[2] * v[2]
+    cross = np.zeros(3)
+    cross[0] = k[1] * v[2] - k[2] * v[1]
+    cross[1] = k[2] * v[0] - k[0] * v[2]
+    cross[2] = k[0] * v[1] - k[1] * v[0]
+    rotated = np.zeros(3)
+    for i in range(3):
+        rotated[i] = v[i] * c + cross[i] * s + k[i] * k_dot_v * (1 - c)
+    return rotated
 
 
 @njit(cache=True, fastmath=True)

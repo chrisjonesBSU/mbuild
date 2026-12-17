@@ -102,7 +102,7 @@ def load(
     # Second check if we are loading SMILES strings
     # The SMILES string has { } indicating it is "tagged"
     elif smiles and "{" in filename_or_object and "}" in filename_or_object:
-        seed = kwargs.get("seed", 0)
+        seed = kwargs.pop("seed", 0)
         return load_tagged_smiles(
             smiles=filename_or_object,
             seed=seed,
@@ -1900,21 +1900,39 @@ def to_rdkit(compound, embed=False):
     return temp_mol
 
 
-def to_smiles(compound, backend="pybel"):
+def to_smiles(compound, backend="rdkit"):
     """Create a SMILES string from an mbuild compound.
 
     Parameters
     ----------
     compound : mb.Compound.
         The mbuild compound to be converted.
-    backend : str, optional, default="pybel"
-        Backend used to do the conversion.
+    backend : str, optional, default="rdkit"
+        Backend used to do the conversion, either "rdkit" or "pybel". With
+        "rdkit", unspecified bond orders are perceived from connectivity and
+        the particles' formal charges. With "pybel", all bond orders are
+        perceived by OpenBabel.
 
     Return
     ------
     smiles_string : str
     """
-    if backend == "pybel":
+    if backend == "rdkit":
+        from rdkit import Chem
+        from rdkit.Chem import rdDetermineBonds
+
+        mol = to_rdkit(compound)
+        if any(
+            bond.GetBondType() == Chem.BondType.UNSPECIFIED for bond in mol.GetBonds()
+        ):
+            for bond in mol.GetBonds():
+                bond.SetBondType(Chem.BondType.SINGLE)
+            charge = sum(p.formal_charge or 0 for p in compound.particles())
+            mol = mol.GetMol()
+            rdDetermineBonds.DetermineBondOrders(mol, charge=charge)
+        Chem.SanitizeMol(mol)
+        return Chem.MolToSmiles(Chem.RemoveHs(mol))
+    elif backend == "pybel":
         mol = to_pybel(compound)
 
         logger.info(
@@ -2053,60 +2071,6 @@ def to_freud(compound):
     return moved_positions, freud_box
 
 
-def to_intermol(compound, molecule_types=None):  # pragma: no cover
-    """Create an InterMol system from a Compound.
-
-    Parameters
-    ----------
-    compound : mb.Compound
-        The mbuild Compound that need to be converted.
-    molecule_types : list or tuple of subclasses of Compound
-
-    Returns
-    -------
-    intermol_system : intermol.system.System
-    """
-    import simtk.unit as u
-    from intermol.atom import Atom as InterMolAtom
-    from intermol.molecule import Molecule
-    from intermol.system import System
-
-    if isinstance(molecule_types, list):
-        molecule_types = tuple(molecule_types)
-    elif molecule_types is None:
-        molecule_types = (compound.name,)
-    intermol_system = System()
-
-    last_molecule_compound = None
-    for atom_index, atom in enumerate(compound.particles()):
-        for parent in atom.ancestors():
-            # Don't want inheritance via isinstance().
-            if parent.name in molecule_types:
-                # Check if we have encountered this molecule type before.
-                if parent.name not in intermol_system.molecule_types:
-                    _add_intermol_molecule_type(intermol_system, parent)
-                if parent != last_molecule_compound:
-                    last_molecule_compound = parent
-                    last_molecule = Molecule(name=parent.name)
-                    intermol_system.add_molecule(last_molecule)
-                break
-        else:
-            # Should never happen if molecule_types only contains
-            # type(compound)
-            raise ValueError(
-                f"Found an atom {atom} that is not part of any of the "
-                f"specified molecule types {molecule_types}"
-            )
-
-        # Add the actual intermol atoms.
-        intermol_atom = InterMolAtom(
-            atom_index + 1, name=atom.name, residue_index=1, residue_name="RES"
-        )
-        intermol_atom.position = atom.pos * u.nanometers
-        last_molecule.add_atom(intermol_atom)
-    return intermol_system
-
-
 def load_tagged_smiles(
     smiles,
     seed=0,
@@ -2120,26 +2084,41 @@ def load_tagged_smiles(
 
     Parameters
     ----------
-    smiles_or_filename : str
-        SMILES string or file of SMILES string to load
+    smiles : str
+        SMILES string, with each tag in braces after the atom it marks,
+        e.g. ``"C{head}CC{tail}"``. A tag before the first atom marks the
+        first atom.
+    seed : int, default 0
+        Seed for the RDKit 3D embedding.
+    backend : str, default "rdkit"
+        Either "rdkit" or "pybel".
     compound : mb.Compound
         The host mbuild Compound
     tag_hydrogens : bool, default False
         If True, all hydrogens directly bonded to the tagged atom
         are tagged as well.
     infer_hierarchy : bool, optional, default=True
+    name : str, default "Compound"
+        Name given to the returned Compound.
 
     Returns
     -------
     compound : mb.Compound
+
+    Raises
+    ------
+    ValueError
+        If the backend is not supported, or if RDKit drops explicit
+        hydrogen atoms so the tags cannot be matched to particles.
     """
-    # Atom regex: bracketed atoms, aromatic, normal, two-letter halogens
+    # Outside brackets, SMILES only allows the organic subset, so "Cc" is two atoms.
     atom_pattern = re.compile(
         r"""
-        \[[^\]]+\] |   # bracketed items like [CH3], [O-]
-        Cl|Br|         # two-letter atoms
-        [A-Z][a-z]? |  # normal atoms
-        [cnops]        # aromatic atoms
+        \[[^\]]+\] |      # bracket atoms like [CH3], [O-], [Fe+2]
+        Cl | Br |         # two-letter organic subset atoms
+        [BCNOPSFI] |      # one-letter organic subset atoms
+        [bcnops] |        # aromatic atoms
+        \*                # wildcard atom
         """,
         re.VERBOSE,
     )
@@ -2182,6 +2161,18 @@ def load_tagged_smiles(
         compound = mb.Compound()
 
     if backend == "rdkit":
+        import_("rdkit")
+        from rdkit import Chem
+
+        n_atoms = last_atom_index + 1
+        rdmol = Chem.MolFromSmiles(clean_smiles)
+        # RDKit drops explicit [H] atoms when parsing, which shifts the tag indices.
+        if rdmol is not None and rdmol.GetNumAtoms() != n_atoms:
+            raise ValueError(
+                f"Tagged SMILES {smiles!r} has {n_atoms} atoms, but RDKit "
+                f"keeps {rdmol.GetNumAtoms()} of them, so the tags cannot be "
+                "placed. Remove explicit [H] atoms from the SMILES string."
+            )
         tagged_comp = load_rdkit_smiles(
             smiles_or_filename=clean_smiles,
             compound=compound,
@@ -2196,9 +2187,14 @@ def load_tagged_smiles(
             infer_hierarchy=infer_hierarchy,
             ignore_box_warn=True,
         )
-    # Apply tags
+    else:
+        raise ValueError(
+            f"Unsupported backend {backend!r} for tagged SMILES. "
+            "Use 'rdkit' or 'pybel'."
+        )
+    particles = list(tagged_comp.particles())
     for idx, tag_value in tags:
-        p = list(tagged_comp.particles())[idx]
+        p = particles[idx]
         p.particle_tag = tag_value
         if tag_hydrogens:
             for p2 in p.direct_bonds():
@@ -2206,28 +2202,6 @@ def load_tagged_smiles(
                     p2.particle_tag = tag_value
     tagged_comp.name = name
     return tagged_comp
-
-
-def _add_intermol_molecule_type(intermol_system, parent):  # pragma: no cover
-    """Create a molecule type for the parent and add bonds.
-
-    This method takes an intermol system and adds a
-    parent compound, including its particles and bonds, to it.
-    """
-    from intermol.forces.abstract_bond_type import (
-        AbstractBondType as InterMolBond,
-    )
-    from intermol.moleculetype import MoleculeType
-
-    molecule_type = MoleculeType(name=parent.name)
-    intermol_system.add_molecule_type(molecule_type)
-
-    for index, parent_atom in enumerate(parent.particles()):
-        parent_atom.index = index + 1
-
-    for atom1, atom2 in parent.bonds():
-        intermol_bond = InterMolBond(atom1.index, atom2.index)
-        molecule_type.bond_forces.add(intermol_bond)
 
 
 def _infer_element_from_compound(compound, guessed_elements):
