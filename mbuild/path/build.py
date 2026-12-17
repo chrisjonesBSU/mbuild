@@ -31,10 +31,10 @@ from mbuild.path.points import (
     generate_trials,
     get_initial_point,
     get_second_point,
-    nearest_image,
 )
 from mbuild.path.termination import NumSites, Termination, Terminator
 from mbuild.utils.io import import_
+from mbuild.utils.periodic import minimum_image, nearest_image
 
 logger = logging.getLogger(__name__)
 
@@ -117,13 +117,6 @@ class Path:
             self.coordinates = np.array([], dtype=np.float32)
             self.bond_graph = nx.Graph()
             self.beads = np.array([], dtype=BEAD_NAME_DTYPE)
-
-    def __eq__(self, other):
-        return (
-            np.all(self.coordinates == other.coordinates)
-            and np.all(self.beads == other.beads)
-            and nx.is_isomorphic(self.bond_graph, other.bond_graph)
-        )
 
     def __add__(self, other):
         coordinates = np.concat((self.coordinates, other.coordinates))
@@ -327,8 +320,8 @@ class Path:
             pos_v = nearest_image(
                 self.coordinates[u],
                 pos_v,
-                np.asarray(pbc, dtype=np.bool_),
                 np.asarray(box_lengths, dtype=np.float64),
+                np.asarray(pbc, dtype=np.bool_),
             )
         bond_vec = pos_v - self.coordinates[u]
         bond_length = np.linalg.norm(bond_vec)
@@ -342,13 +335,17 @@ class Path:
 
     def remove_nodes(self, nodes_to_remove):
         """Remove coordinates, bead_names, and update bond_graph concurrently."""
+        nodes_to_remove = list(nodes_to_remove)
         mask = np.ones(len(self.coordinates), dtype=bool)
-        mask[list(nodes_to_remove)] = False
+        mask[nodes_to_remove] = False
         self.bond_graph.remove_nodes_from(nodes_to_remove)
-        G = self.bond_graph
-        self.bond_graph = nx.convert_node_labels_to_integers(
-            G, first_label=0
-        )  # renumber 0 to n
+        n_keep = int(mask.sum())
+        # Removing trailing nodes leaves the labels 0 to n_keep - 1 in place
+        if sorted(nodes_to_remove) != list(range(n_keep, len(self.coordinates))):
+            G = self.bond_graph
+            self.bond_graph = nx.convert_node_labels_to_integers(
+                G, first_label=0
+            )  # renumber 0 to n
 
         self.coordinates = self.coordinates[mask]
         self.beads = self.beads[mask]
@@ -460,23 +457,26 @@ class Path:
 
         return backmap(self, fragments, **kwargs)
 
-    def to_mol2(self):
-        """Convert a path to a .mol2 file."""
+    def to_mol2(self, filename=None):
+        """Write the path as MOL2, without converting it to a Compound.
+
+        Parameters
+        ----------
+        filename : str, optional
+            File to write the MOL2 block to.
+
+        Returns
+        -------
+        str
+            The MOL2 block.
+        """
         from mbuild.path.formats import to_mol2 as _to_mol2
 
-        return _to_mol2(self)
-
-    def to_mol(self):
-        """Convert mBuild Path to SDF/MOL format."""
-        from mbuild.path.formats import to_mol as _to_mol
-
-        return _to_mol(self)
-
-    def to_mol3000(self):
-        """Convert mBuild Path to SDF/MOL V3000 format."""
-        from mbuild.path.formats import to_mol3000 as _to_mol3000
-
-        return _to_mol3000(self)
+        mol2 = _to_mol2(self)
+        if filename is not None:
+            with open(filename, "w") as f:
+                f.write(mol2 + "\n")
+        return mol2
 
     def visualize(self, radius, hide_periodic_bonds=False):
         """Visualize a path with py3Dmol.
@@ -579,8 +579,11 @@ class Path:
 
         Parameters
         ----------
-        box : list, optional
-            list of [Lx, Ly, Lz] to use for checking for periodic bonds. Assume centered at (0,0,0)
+        box : CuboidConstraint, Box or array-like of shape (3,), optional
+            Box used to measure bonds across periodic boundaries. An array-like
+            ``[Lx, Ly, Lz]`` or a ``Box`` is periodic on every axis; a
+            ``CuboidConstraint`` uses its ``pbc`` flags. If None, no periodic
+            wrapping is applied.
 
         Returns
         -------
@@ -590,6 +593,7 @@ class Path:
             Dictionary mapping sorted bead-type tuples to lists of bonds.
         """
         positions = self.coordinates
+        box_lengths, pbc = _box_periodicity(box)
         bond_lengths = {}
         beads = set(self.beads)
         bond_types = list(combinations_with_replacement(beads, 2))
@@ -598,16 +602,7 @@ class Path:
         }
 
         for i, j in self.bond_graph.edges():
-            delta = positions[j] - positions[i]
-            if isinstance(box, CuboidConstraint):
-                box_arr = box.box_lengths
-                delta -= np.round(delta / box_arr) * box_arr
-            elif isinstance(box, Box):
-                box_arr = box.lengths
-                delta -= np.round(delta / box_arr) * box_arr
-            elif isinstance(box, list):
-                box_arr = np.array(box)
-                delta -= np.round(delta / box_arr) * box_arr
+            delta = minimum_image(positions[j] - positions[i], box_lengths, pbc)
             bl = np.linalg.norm(delta)
             bond_lengths[(i, j)] = bl
             bond_name = tuple(sorted((str(self.beads[i]), str(self.beads[j]))))
@@ -629,8 +624,9 @@ class Path:
 
         Parameters
         ----------
-        box : array-like of shape (3,), optional
-            Box dimensions [Lx, Ly, Lz]. If None, no periodic wrapping is applied.
+        box : CuboidConstraint, Box or array-like of shape (3,), optional
+            Box used to measure angles across periodic boundaries, as in
+            `print_bond_lengths`. If None, no periodic wrapping is applied.
 
         Returns
         -------
@@ -642,6 +638,7 @@ class Path:
         from itertools import combinations, combinations_with_replacement
 
         positions = self.coordinates
+        box_lengths, pbc = _box_periodicity(box)
         angles = {}
         beads = set(self.beads)
 
@@ -658,16 +655,9 @@ class Path:
                 continue
 
             for i_node, k_node in combinations(neighbors, 2):
-                # Vector from center to i
-                delta_i = positions[i_node] - positions[center_node]
-                if box is not None:
-                    box_arr = np.array(box)
-                    delta_i -= np.round(delta_i / box_arr) * box_arr
-
-                # Vector from center to k
-                delta_k = positions[k_node] - positions[center_node]
-                if box is not None:
-                    delta_k -= np.round(delta_k / box_arr) * box_arr
+                center = positions[center_node]
+                delta_i = minimum_image(positions[i_node] - center, box_lengths, pbc)
+                delta_k = minimum_image(positions[k_node] - center, box_lengths, pbc)
 
                 # Compute angle via dot product
                 cos_angle = np.dot(delta_i, delta_k) / (
@@ -1488,7 +1478,7 @@ def hard_sphere_random_walk(
     while not walk_finished:
         batch_angles, batch_vectors = generate_trials(state)
         pos1 = coordinates[state.count - 1]
-        pos2 = nearest_image(pos1, coordinates[state.count - 2], pbc, box_lengths)
+        pos2 = nearest_image(pos1, coordinates[state.count - 2], box_lengths, pbc)
         candidates = next_step(
             pos1=pos1,
             pos2=pos2,
@@ -1510,10 +1500,7 @@ def hard_sphere_random_walk(
             )
         # Handle postion for PBCs.
         if any(pbc):
-            candidates = (
-                volume_constraint.mins
-                + np.mod(candidates - volume_constraint.mins, box_lengths)
-            ).astype(np.float32)
+            candidates = volume_constraint.wrap(candidates).astype(np.float32)
         # Check candidate sites
         accept_xyz = None
         existing_points = coordinates[: state.count]
@@ -2043,3 +2030,18 @@ def _thread_columns(
 
         coordinates.extend(sites)
     return coordinates
+
+
+def _box_periodicity(box):
+    """Return ``(box_lengths, pbc)`` for a ``box`` argument of the Path print methods.
+
+    A ``CuboidConstraint`` uses its own ``pbc`` flags; a ``Box`` or array-like of
+    ``[Lx, Ly, Lz]`` is periodic on every axis. ``None`` gives ``(None, None)``.
+    """
+    if box is None:
+        return None, None
+    if isinstance(box, CuboidConstraint):
+        return box.box_lengths, box.pbc
+    if isinstance(box, Box):
+        return np.asarray(box.lengths, dtype=np.float64), None
+    return np.asarray(box, dtype=np.float64), None
