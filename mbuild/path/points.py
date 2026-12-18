@@ -3,6 +3,7 @@ import logging
 import numpy as np
 
 from mbuild.exceptions import PathConvergenceError
+from mbuild.utils.periodic import nearest_image
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +49,7 @@ def get_second_point(state, existing_points, beads, check_path, next_step):
     if state.connectivity == "link-linear" and state.attach_index >= 0:
         pos1 = existing_points[-1]
         pos2 = nearest_image(
-            pos1, existing_points[state.attach_index], state.pbc, state.box_lengths
+            pos1, existing_points[state.attach_index], state.box_lengths, state.pbc
         )
     else:
         pos1 = None
@@ -80,10 +81,7 @@ def get_second_point(state, existing_points, beads, check_path, next_step):
         xyzs = state.bias(candidates=xyzs, coordinates=bias_points, names=bias_beads)
 
     if any(state.pbc):
-        xyzs = (
-            state.volume_constraint.mins
-            + np.mod(xyzs - state.volume_constraint.mins, state.box_lengths)
-        ).astype(np.float32)
+        xyzs = state.volume_constraint.wrap(xyzs).astype(np.float32)
 
     excluded_indices = state.excluded_indices()
     for xyz in xyzs:
@@ -107,9 +105,11 @@ def get_initial_point(state, existing_points, beads, check_path, next_step):
 
     - A coordinate: check the volume constraint and overlaps before accepting it.
     - A site index, indicated by ``state.starting_from_site``: indexes into
-      ``existing_points``; a new point is generated in a sphere around that
+      ``existing_points``; a new point is generated one bond length from that
       coordinate, filtered by volume constraint and bias, and checked for
-      overlaps.
+      overlaps. If ``state.attach_neighbor_index`` is set, the bond angle with
+      that neighbor is drawn from the angle sampler; otherwise the direction is
+      uniform on a sphere.
     - None with volume_constraint: candidates are sampled from the volume
       constraint's low-density regions and checked for overlaps.
     - None without volume_constraint: candidates are drawn uniformly at
@@ -201,10 +201,20 @@ def get_initial_point(state, existing_points, beads, check_path, next_step):
         # generate point off of current path coordinates
         starting_xyz = existing_points[state.initial_point]
         batch_angles, batch_vectors = generate_trials(state)
-        # TODO: If building from a path with coordinates, can we try to get both pos1 and pos2?
+        if state.attach_neighbor_index is not None:
+            pos1 = starting_xyz
+            pos2 = nearest_image(
+                pos1,
+                existing_points[state.attach_neighbor_index],
+                state.box_lengths,
+                state.pbc,
+            )
+        else:
+            pos1 = None  # will generate sphere of points around pos2
+            pos2 = starting_xyz
         xyzs = next_step(
-            pos1=None,  # will generate sphere of points around pos2
-            pos2=starting_xyz,
+            pos1=pos1,
+            pos2=pos2,
             bond_length=state.initial_point_distance,
             thetas=batch_angles,
             r_vectors=batch_vectors,
@@ -227,9 +237,7 @@ def get_initial_point(state, existing_points, beads, check_path, next_step):
         for i in range(len(xyzs)):
             xyz = xyzs[i]
             if any(state.pbc):
-                xyz = state.volume_constraint.mins + np.mod(
-                    xyz - state.volume_constraint.mins, state.box_lengths
-                )
+                xyz = state.volume_constraint.wrap(xyz)
             if check_path(  # check for overlaps
                 existing_points=existing_points,
                 new_point=xyz,
@@ -303,19 +311,6 @@ def generate_trials(state):
     # uniform azimuth around the chain direction.
     r = state.rng.normal(size=(state.trial_batch_size, 3)).astype(np.float32)
     return thetas, r
-
-
-def nearest_image(pos1, pos2, pbc, box_lengths):
-    """Return the periodic image of pos2 closest to pos1.
-
-    Stored coordinates are wrapped, but next_step measures the bond angle
-    from pos2 - pos1, so pos2 must sit on the same side of the box as pos1.
-    """
-    if not any(pbc):
-        return pos2
-    delta = pos2 - pos1
-    delta[pbc] -= np.round(delta[pbc] / box_lengths[pbc]) * box_lengths[pbc]
-    return pos1 + delta
 
 
 def generate_crosslink_init_points():

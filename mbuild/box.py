@@ -11,7 +11,7 @@ __all__ = ["Box"]
 logger = logging.getLogger(__name__)
 
 
-class Box(object):
+class Box:
     """A box representing the bounds of the system.
 
     Parameters
@@ -284,6 +284,13 @@ class Box(object):
 
     def _get_angles(self):
         return _calc_angles(self.vectors)
+
+    def copy(self):
+        """Return an independent copy of this Box."""
+        new_box = self.__class__.__new__(self.__class__)
+        new_box.__dict__.update(self.__dict__)
+        new_box._vectors = self._vectors.copy()
+        return new_box
 
 
 def _validate_box_vectors(box_vectors):

@@ -15,9 +15,7 @@ from mbuild.utils.io import (
     get_fn,
     has_coxeter,
     has_foyer,
-    has_freud,
     has_hoomd,
-    has_intermol,
     has_mdtraj,
     has_networkx,
     has_openbabel,
@@ -116,7 +114,7 @@ class TestCompound(BaseTest):
         assert myethane.n_particles == 8
         assert myethane.n_bonds == 0
         assert len(myethane.children) == 1
-        assert set([p.name for p in myethane.particles()]) == {"C", "H"}
+        assert {p.name for p in myethane.particles()} == {"C", "H"}
 
     def test_update_from_file(self, ch3):
         ch3.update_coordinates(get_fn("methyl.pdb"))
@@ -124,7 +122,7 @@ class TestCompound(BaseTest):
     def test_n_bonds_particle(self):
         comp = mb.Compound(name="A", pos=[0, 0, 0])
         with pytest.raises(MBuildError):
-            comp.n_bonds
+            _ = comp.n_bonds
 
     def test_direct_bonds_parent(self, methane):
         with pytest.raises(MBuildError):
@@ -241,7 +239,7 @@ class TestCompound(BaseTest):
 
     def test_n_direct_bonds_parent(self, ethane):
         with pytest.raises(MBuildError):
-            ethane.n_direct_bonds
+            _ = ethane.n_direct_bonds
 
     def test_n_direct_bonds(self, ethane):
         assert ethane[0].n_direct_bonds == 4
@@ -435,9 +433,12 @@ class TestCompound(BaseTest):
     )
     def test_save_simple(self, ch3, extension):
         # Can't save gsd files with Windows
-        if extension == ".gsd" and not has_hoomd:
-            return True
-        elif extension == ".sdf" and not has_openbabel:
+        if (
+            extension == ".gsd"
+            and not has_hoomd
+            or extension == ".sdf"
+            and not has_openbabel
+        ):
             return True
         outfile = "methyl_out" + extension
         ch3.save(filename=outfile)
@@ -640,7 +641,7 @@ class TestCompound(BaseTest):
             Compound(name=1)
 
     def test_add_wrong_input(self, ethane):
-        with pytest.raises(ValueError):
+        with pytest.raises(TypeError):
             ethane.add("water")
 
     def test_mass_property(self, h2o):
@@ -743,7 +744,7 @@ class TestCompound(BaseTest):
         temp_comp = mb.Compound()
         comp_list = []
         label_list = []
-        for j in range(0, 5):
+        for j in range(5):
             comp_list.append(mb.clone(h2o))
             label_list.append("water[$]")
         temp_comp.add(comp_list, label=label_list)
@@ -760,7 +761,7 @@ class TestCompound(BaseTest):
         temp_comp = mb.Compound()
         comp_list = []
         label_list = ["water"]
-        for j in range(0, 5):
+        for j in range(5):
             comp_list.append(mb.clone(h2o))
 
         with pytest.raises(ValueError):
@@ -802,42 +803,89 @@ class TestCompound(BaseTest):
         assert sum([1 for x in group if x.name == "H"]) == 3
         assert sum([1 for x in group if x.name == "C"]) == 1
 
+    def test_particles_in_range_sorted_uncapped(self):
+        system = mb.Compound()
+        for x in np.linspace(0.0, 0.29, 30):
+            system.add(mb.Compound(name="A", pos=[x, 0.0, 0.0]))
+        group = system.particles_in_range(system[0], 0.3)
+        assert len(group) == 30
+        assert list(group) == list(system.particles())
+        assert system.box is None
+
+    def test_particles_in_range_periodic(self):
+        system = mb.Compound()
+        system.add(mb.Compound(name="A", pos=[0.05, 0.5, 0.5]))
+        system.add(mb.Compound(name="A", pos=[0.95, 0.5, 0.5]))
+        system.box = mb.Box([1, 1, 1])
+        system.periodicity = (True, True, True)
+        assert len(system.particles_in_range(system[0], 0.15)) == 2
+        system.periodicity = (False, False, False)
+        assert len(system.particles_in_range(system[0], 0.15)) == 1
+
     def test_generate_bonds(self, ch3):
         ch3.generate_bonds("H", "H", dmin=0.01, dmax=2.0)
         assert ch3.n_bonds == 3 + 3
 
-    @pytest.mark.skipif(not has_freud, reason="Freud not installed.")
-    def test_freud_generated_bonds_periodicity(self, ch3):
+    def test_generate_bonds_no_box_unchanged(self, ch3):
+        assert ch3.box is None
+        ch3.generate_bonds("H", "H", dmin=0.01, dmax=0.2)
+        assert ch3.n_bonds == 3 + 3
+        assert ch3.box is None
+
+    def test_generate_bonds_periodicity(self, ch3):
         bounding_box = ch3.get_boundingbox()
 
         ch3_clone = mb.clone(ch3)
         ch3_clone.box = mb.Box(lengths=[max(bounding_box.lengths) + 1] * 3)
         ch3_clone.periodicity = (True, True, True)
-        ch3_clone.freud_generate_bonds("H", "H", dmin=0.01, dmax=0.2)
+        ch3_clone.generate_bonds("H", "H", dmin=0.01, dmax=0.2)
         assert ch3_clone.n_bonds == 3 + 3
 
         ch3_clone2 = mb.clone(ch3)
         ch3_clone2.box = mb.Box(lengths=[max(bounding_box.lengths) + 1] * 3)
         ch3_clone2.periodicity = (True, True, False)
-        ch3_clone2.freud_generate_bonds("H", "H", dmin=0.01, dmax=0.2)
+        ch3_clone2.generate_bonds("H", "H", dmin=0.01, dmax=0.2)
         assert ch3_clone2.n_bonds == 3 + 3
 
-    @pytest.mark.skipif(not has_freud, reason="Freud not installed.")
-    def test_freud_generate_bonds(self, ch3):
-        bounding_box = ch3.get_boundingbox()
-        ch3.box = mb.Box(lengths=[max(bounding_box.lengths) + 1] * 3)
-        ch3.freud_generate_bonds("H", "H", dmin=0.01, dmax=0.2)
+    def test_generate_bonds_across_boundary(self):
+        system = mb.Compound()
+        system.add(mb.Compound(name="C", element="C", pos=[0.05, 0.5, 0.5]))
+        system.add(mb.Compound(name="C", element="C", pos=[0.95, 0.5, 0.5]))
+        system.box = mb.Box([1, 1, 1])
+        system.periodicity = (True, True, True)
+        system.generate_bonds("C", "C", dmin=0.0, dmax=0.15)
+        assert system.n_bonds == 1
+
+        system.periodicity = (False, False, False)
+        system.remove_bond(next(iter(system.bonds())))
+        system.generate_bonds("C", "C", dmin=0.0, dmax=0.15)
+        assert system.n_bonds == 0
+
+    def test_generate_bonds_more_than_20_neighbors(self):
+        center = mb.Compound(name="A", element="C", pos=[0.0, 0.0, 0.0])
+        system = mb.Compound([center])
+        for x, y, z in np.random.default_rng(0).uniform(-0.1, 0.1, (30, 3)):
+            system.add(mb.Compound(name="B", element="H", pos=[x, y, z]))
+        system.generate_bonds("A", "B", dmin=0.0, dmax=0.2)
+        assert system.n_bonds == 30
+
+    def test_generate_bonds_triclinic(self, ch3):
+        ch3.box = mb.Box(lengths=[2.0, 2.0, 2.0], angles=[90.0, 90.0, 120.0])
+        ch3.periodicity = (True, True, True)
+        ch3.generate_bonds("H", "H", dmin=0.01, dmax=0.2)
         assert ch3.n_bonds == 3 + 3
 
-    @pytest.mark.skipif(not has_freud, reason="Freud not installed.")
-    def test_freud_generate_bonds_expected(self, ch3):
+    def test_generate_bonds_expected(self, ch3):
         bounding_box = ch3.get_boundingbox()
         ch3.box = mb.Box(lengths=[max(bounding_box.lengths) + 1] * 3)
-        ch3.freud_generate_bonds("H", "H", dmin=0.01, dmax=0.1)
+        ch3.generate_bonds("H", "H", dmin=0.01, dmax=0.1)
         assert ch3.n_bonds == 3
 
-    @pytest.mark.skipif(not has_freud, reason="Freud not installed.")
-    def test_freud_generate_bonds_mixed(self):
+    def test_generate_bonds_missing_name(self, ch3):
+        ch3.generate_bonds("H", "N", dmin=0.0, dmax=1.0)
+        assert ch3.n_bonds == 3
+
+    def test_generate_bonds_mixed(self):
         carbon_atom = mb.Compound(name="C", element="C")
 
         grid_pattern = mb.Grid3DPattern(2, 2, 2)
@@ -851,7 +899,7 @@ class TestCompound(BaseTest):
                 child.name = "O"
                 child.element = "O"
 
-        co_system.freud_generate_bonds(name_a="C", name_b="O", dmin=0.0, dmax=0.16)
+        co_system.generate_bonds(name_a="C", name_b="O", dmin=0.0, dmax=0.16)
         assert co_system.n_bonds == 4
 
     def test_remove_from_box(self, ethane):
@@ -970,7 +1018,7 @@ class TestCompound(BaseTest):
             assert data["bond_order"] == 2.0
 
     def test_remove_one_bonded_particle(self, ethane):
-        hydrogen = list(ethane.particles_by_name("H"))[0]
+        hydrogen = next(iter(ethane.particles_by_name("H")))
         ethane.remove(hydrogen)
 
         assert ethane.n_bonds == 6
@@ -1023,7 +1071,7 @@ class TestCompound(BaseTest):
         assert particle not in compound.particles()
 
     def test_remove_bond(self, ch3, caplog):
-        ch_bond = list(ch3.bonds())[0]
+        ch_bond = next(iter(ch3.bonds()))
         ch3.remove_bond(ch_bond)
         assert ch3.n_bonds == 2
         with pytest.raises(MBuildError):
@@ -1168,7 +1216,7 @@ class TestCompound(BaseTest):
         water_list = []
         waters = mb.Compound()
         system = mb.Compound()
-        for i in range(0, 3):
+        for i in range(3):
             water_list.append(mb.clone(water))
 
         waters.add(water_list)
@@ -1281,7 +1329,6 @@ class TestCompound(BaseTest):
         assert p3ht1.n_particles == 33
         assert p3ht1.n_bonds == 33
 
-    @pytest.mark.skipif(not has_openbabel, reason="Open Bable package not installed")
     def test_to_smiles(self, ethane, benzene):
         # Test predefined molecule
         eth_smiles = "CC"
@@ -1294,6 +1341,19 @@ class TestCompound(BaseTest):
         for smiles in ["CCO", "CC(O)O", "Cc1ccccc1"]:
             compound = mb.load(smiles, smiles=True)
             assert compound.to_smiles() == smiles
+
+        aspirin = "CC(=O)Oc1ccccc1C(=O)O"
+        assert mb.load(aspirin, smiles=True).to_smiles() == aspirin
+
+    def test_to_smiles_charged(self):
+        acetate = mb.load("CC(=O)[O-]", smiles=True)
+        for bond in acetate.bonds():
+            acetate.bond_graph.edges[bond]["bond_order"] = 0.0
+        assert acetate.to_smiles() == "CC(=O)[O-]"
+
+    def test_to_smiles_invalid_backend(self, ethane):
+        with pytest.raises(NotImplementedError):
+            ethane.to_smiles(backend="foo")
 
     @pytest.mark.parametrize("extension", [(".xyz"), (".pdb"), (".mol2"), (".gro")])
     def test_update_coordinates(self, ethane, extension):
@@ -1438,41 +1498,6 @@ class TestCompound(BaseTest):
         assert np.all(np.isclose(trajectory.unitcell_lengths, [2.0, 2.0, 2.0]))
         assert np.all(np.isclose(trajectory.unitcell_angles, [60.0, 80.0, 100.0]))
 
-    @pytest.mark.skipif(not has_intermol, reason="InterMol is not installed")
-    def test_intermol_conversion1(self, ethane, h2o):
-        compound = Compound([ethane, h2o])
-
-        intermol_system = compound.to_intermol()
-        assert len(intermol_system.molecule_types) == 1
-        assert "Compound" in intermol_system.molecule_types
-        assert len(intermol_system.molecule_types["Compound"].bond_forces) == 9
-
-        assert len(intermol_system.molecule_types["Compound"].molecules) == 1
-        molecules = list(intermol_system.molecule_types["Compound"].molecules)
-        assert len(molecules[0].atoms) == 11
-
-    @pytest.mark.skipif(not has_intermol, reason="InterMol is not installed")
-    def test_intermol_conversion2(self, ethane, h2o):
-        # 2 distinct Ethane objects.
-        compound = Compound([ethane, mb.clone(ethane), h2o])
-
-        molecule_types = [ethane.name, h2o.name]
-        intermol_system = compound.to_intermol(molecule_types=molecule_types)
-        assert len(intermol_system.molecule_types) == 2
-        assert "Ethane" in intermol_system.molecule_types
-        assert "H2O" in intermol_system.molecule_types
-
-        assert len(intermol_system.molecule_types["Ethane"].bond_forces) == 7
-        assert len(intermol_system.molecule_types["H2O"].bond_forces) == 2
-
-        assert len(intermol_system.molecule_types["Ethane"].molecules) == 2
-        ethanes = list(intermol_system.molecule_types["Ethane"].molecules)
-        assert len(ethanes[0].atoms) == len(ethanes[1].atoms) == 8
-
-        assert len(intermol_system.molecule_types["H2O"].molecules) == 1
-        h2os = list(intermol_system.molecule_types["H2O"].molecules)
-        assert len(h2os[0].atoms) == 3
-
     @pytest.mark.skipif(not has_coxeter, reason="coxeter is not installed")
     def test_coxeter_conversion(self):
         from coxeter.families import PlatonicFamily
@@ -1486,10 +1511,10 @@ class TestCompound(BaseTest):
         assert cube.n_bonds == len(shape.edges)
 
         indices = {id(p): i for i, p in enumerate(cube.particles())}
-        bonds = set(
+        bonds = {
             frozenset((indices[id(p1)], indices[id(p2)])) for p1, p2 in cube.bonds()
-        )
-        assert bonds == set(frozenset(edge) for edge in shape.edges)
+        }
+        assert bonds == {frozenset(edge) for edge in shape.edges}
 
         bond_lengths = [np.linalg.norm(p1.pos - p2.pos) for p1, p2 in cube.bonds()]
         assert np.allclose(max(bond_lengths), 0.5)
@@ -1811,6 +1836,18 @@ class TestCompound(BaseTest):
         assert round(compound.min_periodic_distance(C_pos[0], C_pos[1]), 2) == 0.14
         compound.box = Box(lengths=[0.2, 0.2, 0.2], angles=[90, 90, 90])
         assert round(compound.min_periodic_distance(C_pos[0], C_pos[1]), 2) == 0.06
+
+    def test_min_periodic_dist_multiple_box_lengths(self):
+        compound = Compound()
+        compound.box = Box(lengths=[2.0, 2.0, 2.0], angles=[90, 90, 90])
+        dist = compound.min_periodic_distance(
+            np.array([0.0, 0.0, 0.0]), np.array([4.5, 0.0, 0.0])
+        )
+        assert np.isclose(dist, 0.5)
+        dists = compound.min_periodic_distance(
+            np.array([0.0, 0.0, 0.0]), np.array([[1.5, 0.0, 0.0], [0.0, 3.8, 0.0]])
+        )
+        assert np.allclose(dists, [0.5, 0.2])
 
     def test_bond_graph(self, ch3):
         compound = Compound()
@@ -2136,11 +2173,11 @@ class TestCompound(BaseTest):
 
         for n in range(2):
             child = Compound()
-            child.name = "c_{}".format(n)
+            child.name = f"c_{n}"
             comp.add(child)
             for m in range(3):
                 child_child = Compound()
-                child_child.name = "c_{0}_{1}".format(m, n)
+                child_child.name = f"c_{m}_{n}"
                 child.add(child_child)
 
         graph = comp.to_networkx()
@@ -2148,7 +2185,7 @@ class TestCompound(BaseTest):
         assert graph.number_of_edges() == 8
         assert graph.number_of_nodes() == 9
 
-        assert all([isinstance(n, Compound) for n in graph.nodes()])
+        assert all(isinstance(n, Compound) for n in graph.nodes())
 
     @pytest.mark.skipif(not has_networkx, reason="NetworkX is not installed")
     def test_to_networkx_no_hierarchy(self):
@@ -2160,7 +2197,7 @@ class TestCompound(BaseTest):
         assert graph.number_of_edges() == 0
         assert graph.number_of_nodes() == 1
 
-        assert all([isinstance(n, Compound) for n in graph.nodes()])
+        assert all(isinstance(n, Compound) for n in graph.nodes())
 
     @pytest.mark.skipif(not has_networkx, reason="NetworkX is not installed")
     def test_to_networkx_names_only(self):
@@ -2169,11 +2206,11 @@ class TestCompound(BaseTest):
 
         for n in range(2):
             child = Compound()
-            child.name = "c_{}".format(n)
+            child.name = f"c_{n}"
             comp.add(child)
             for m in range(3):
                 child_child = Compound()
-                child_child.name = "c_{0}_{1}".format(m, n)
+                child_child.name = f"c_{m}_{n}"
                 child.add(child_child)
 
         graph = comp.to_networkx(names_only=True)
@@ -2181,7 +2218,7 @@ class TestCompound(BaseTest):
         assert graph.number_of_edges() == 8
         assert graph.number_of_nodes() == 9
 
-        assert all([isinstance(n, str) for n in graph.nodes()])
+        assert all(isinstance(n, str) for n in graph.nodes())
 
     @pytest.mark.skipif(not has_mdtraj, reason="MDTraj not installed")
     def test_from_trajectory(self):
@@ -2267,7 +2304,7 @@ class TestCompound(BaseTest):
         assert graph.number_of_edges() == 8
         assert graph.number_of_nodes() == 9
 
-        assert all([isinstance(n, str) for n in graph.nodes()])
+        assert all(isinstance(n, str) for n in graph.nodes())
 
     @pytest.mark.skipif(not has_openbabel, reason="Pybel is not installed")
     def test_to_pybel(self, ethane):
@@ -2286,7 +2323,7 @@ class TestCompound(BaseTest):
     @pytest.mark.skipif(not has_openbabel, reason="Pybel is not installed")
     def test_from_pybel(self):
         pybel = import_("pybel")
-        benzene = list(pybel.readfile("mol2", get_fn("benzene.mol2")))[0]
+        benzene = next(iter(pybel.readfile("mol2", get_fn("benzene.mol2"))))
         cmpd = Compound()
         cmpd.from_pybel(benzene)
         assert benzene.OBMol.NumAtoms() == cmpd.n_particles
@@ -2312,7 +2349,7 @@ class TestCompound(BaseTest):
     @pytest.mark.skipif(not has_openbabel, reason="Pybel is not installed")
     def test_from_pybel_residues(self):
         pybel = import_("pybel")
-        pybel_mol = list(pybel.readfile("mol2", get_fn("methyl.mol2")))[0]
+        pybel_mol = next(iter(pybel.readfile("mol2", get_fn("methyl.mol2"))))
         cmpd = Compound()
         cmpd.from_pybel(pybel_mol)
         assert "LIG1" in cmpd.children[0].name
@@ -2321,9 +2358,7 @@ class TestCompound(BaseTest):
     @pytest.mark.skipif(not has_openbabel, reason="Pybel is not installed")
     def test_from_pybel_molecule(self, extension):
         pybel = import_("pybel")
-        chol = list(
-            pybel.readfile(extension, get_fn("cholesterol.{}".format(extension)))
-        )[0]
+        chol = next(iter(pybel.readfile(extension, get_fn(f"cholesterol.{extension}"))))
         cmpd = mb.Compound()
         cmpd.from_pybel(chol)
         assert chol.OBMol.NumAtoms() == cmpd.n_particles
@@ -2343,24 +2378,22 @@ class TestCompound(BaseTest):
     )
     @pytest.mark.skipif(not has_rdkit, reason="RDKit is not installed")
     def test_from_rdkit_smiles(self, test_smiles):
-        pos = list()
+        pos = []
         for _ in range(3):
             cmpd = mb.load(test_smiles, smiles=True, backend="rdkit", seed=29)
             pos.append(cmpd.xyz)
         assert (np.diff(np.vstack(pos).reshape(len(pos), -1), axis=0) == 0).all()
 
     @pytest.mark.skipif(not has_openbabel, reason="Pybel is not installed")
-    def test_get_smiles(self):
+    def test_to_smiles_pybel(self):
         test_strings = ["CCO", "CCCCCCCC", "c1ccccc1", "CC(=O)Oc1ccccc1C(=O)O"]
         for test_string in test_strings:
             my_cmp = mb.load(test_string, smiles=True, backend="pybel")
+            smiles = my_cmp.to_smiles(backend="pybel")
             if test_string == "CC(=O)Oc1ccccc1C(=O)O":
-                try:
-                    assert my_cmp.get_smiles() == test_string
-                except AssertionError:
-                    assert my_cmp.get_smiles() == "CC(=O)OC1=C([CH][CH][CH][CH]1)C(=O)O"
+                assert smiles in (test_string, "CC(=O)OC1=C([CH][CH][CH][CH]1)C(=O)O")
             else:
-                assert my_cmp.get_smiles() == test_string
+                assert smiles == test_string
 
     @pytest.mark.skipif(not has_openbabel, reason="Pybel is not installed")
     def test_sdf(self, methane):
@@ -2447,6 +2480,115 @@ class TestCompound(BaseTest):
             in caplog.text
         )
 
+    def test_box_size_warning_orthogonal(self, caplog, ethane):
+        compound = Compound()
+        compound.add(Compound(name="A", pos=[0.0, 0.0, 0.0]))
+        compound.add(Compound(name="B", pos=[1.0, 2.0, 0.5]))
+
+        # Fits cleanly in all dimensions -> no warning
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="mbuild"):
+            compound.box = Box(lengths=[2.0, 3.0, 1.0])
+        assert not caplog.records
+
+        # Smaller in y only (Lx > dx, Ly < dy) -> must warn (regression for
+        # tuple lexicographic comparison in box.setter)
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="mbuild"):
+            compound.box = Box(lengths=[5.0, 1.0, 5.0])
+        assert any(
+            "outside of the defined simulation box" in r.message for r in caplog.records
+        )
+
+        # Adding a particle that exceeds box -> must warn unless disabled
+        compound.box = Box(lengths=[2.0, 3.0, 1.0])
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="mbuild"):
+            compound.add(Compound(name="C", pos=[0.0, 5.0, 0.0]), check_box_size=False)
+        assert not caplog.records
+
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="mbuild"):
+            compound.add(Compound(name="D", pos=[0.0, 6.0, 0.0]))
+        assert any(
+            "outside of the defined simulation box" in r.message for r in caplog.records
+        )
+
+        # Exact bounding box should not trigger a false warning
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="mbuild"):
+            ethane.box = ethane.get_boundingbox()
+        assert not caplog.records
+
+    @pytest.mark.parametrize(
+        "angles,frac_pos",
+        [
+            ([90.0, 90.0, 60.0], [0.9, 0.9, 0.0]),
+            ([90.0, 90.0, 120.0], [0.9, 0.0, 0.0]),
+            ([70.0, 80.0, 60.0], [0.85, 0.85, 0.85]),
+        ],
+    )
+    def test_box_size_warning_non_orthogonal_inside(self, caplog, angles, frac_pos):
+        box = Box(lengths=[1.0, 1.0, 1.0], angles=angles)
+        pos_a = np.zeros(3)
+        if angles[2] == 120.0:
+            # Two points near opposite corners of the obtuse cell: Cartesian
+            # x-span is 1.35 > Lx=1.0, yet fractional span is (0.9, 0.9, 0.0)
+            pos_a = 0.9 * box.vectors[1]
+        pos_b = np.asarray(frac_pos) @ box.vectors
+
+        # Verify box.setter does not emit a false positive warning
+        compound = Compound()
+        compound.add(Compound(name="A", pos=pos_a))
+        compound.add(Compound(name="B", pos=pos_b))
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="mbuild"):
+            compound.box = box
+        assert not caplog.records
+
+        # Verify Compound.add does not emit a false positive warning
+        compound2 = Compound(box=box)
+        compound2.add(Compound(name="A", pos=pos_a))
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="mbuild"):
+            compound2.add(Compound(name="B", pos=pos_b))
+        assert not caplog.records
+
+    @pytest.mark.parametrize(
+        "angles,outside_pos",
+        [
+            # gamma=60 -> perpendicular height is sin(60)=0.866 < 0.95 < Ly=1.0
+            ([90.0, 90.0, 60.0], [0.0, 0.95, 0.0]),
+            # gamma=120 -> slanted face crossed even though dx=0.6, dy=0.7 < 1.0
+            ([90.0, 90.0, 120.0], [0.6, 0.7, 0.0]),
+            # alpha=beta=60, gamma=90 -> v3_z = sqrt(0.5) = 0.707 < 0.9 < Lz=1.0
+            ([60.0, 60.0, 90.0], [0.0, 0.0, 0.9]),
+        ],
+    )
+    def test_box_size_warning_non_orthogonal_outside(self, caplog, angles, outside_pos):
+        box = Box(lengths=[1.0, 1.0, 1.0], angles=angles)
+
+        # Verify box.setter emits a warning
+        compound = Compound()
+        compound.add(Compound(name="A", pos=[0.0, 0.0, 0.0]))
+        compound.add(Compound(name="B", pos=outside_pos))
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="mbuild"):
+            compound.box = box
+        assert any(
+            "outside of the defined simulation box" in r.message for r in caplog.records
+        )
+
+        # Verify Compound.add emits a warning
+        compound2 = Compound(box=box)
+        compound2.add(Compound(name="A", pos=[0.0, 0.0, 0.0]))
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="mbuild"):
+            compound2.add(Compound(name="B", pos=outside_pos))
+        assert any(
+            "outside of the defined simulation box" in r.message for r in caplog.records
+        )
+
     def test_get_boundingbox_extrema(self):
         h1 = mb.Compound()
         h2 = mb.Compound()
@@ -2481,7 +2623,7 @@ class TestCompound(BaseTest):
             decimal=6,
         )
 
-    @pytest.mark.parametrize("bad_value", [[1.0, 2.0], set([1, 2, 3]), {"x": 1.0}])
+    @pytest.mark.parametrize("bad_value", [[1.0, 2.0], {1, 2, 3}, {"x": 1.0}])
     def test_get_boundingbox_error(self, bad_value):
         with pytest.raises(TypeError):
             meth = mb.load(get_fn("methyl.pdb"))
@@ -2675,7 +2817,7 @@ class TestCompound(BaseTest):
         ethane = mb.load("CC", smiles=True)
         Hs = ethane.particles_by_name("H")
         ethane.remove(Hs, reset_labels=True)
-        ports = set(f"port[{i}]" for i in range(6))
+        ports = {f"port[{i}]" for i in range(6)}
         assert ports.issubset(set(ethane.labels.keys()))
 
     def test_load_molfile(self):
@@ -2699,7 +2841,7 @@ class TestCompound(BaseTest):
         shifted_pos, freud_box = methane.to_freud()
         assert freud_box.Lx == freud_box.Ly == freud_box.Lz == 2.0
 
-    tagged_smiles_groups = [
+    tagged_smiles_groups = (
         ("C", "C{tag}"),
         ("CCCC", "C{tag}CCC"),
         ("c1ccccc1", "c{tag}1ccccc1"),
@@ -2737,7 +2879,7 @@ class TestCompound(BaseTest):
         ("c1cnc[nH]1", "c{tag}1cnc[nH]1"),
         ("c1ccncc1O", "c{tag}1ccncc1O"),
         ("c1ccncc1C(=O)O", "c{tag}1ccncc1C(=O)O"),
-    ]
+    )
 
     @pytest.mark.parametrize("smiles_group", tagged_smiles_groups)
     def test_load_tagged_smiles(self, smiles_group):
@@ -2758,6 +2900,41 @@ class TestCompound(BaseTest):
             else:
                 assert p.particle_tag is None
 
+    @pytest.mark.parametrize(
+        "smiles, tagged_index",
+        [
+            ("Cc1ccccc1{tag}", 6),
+            ("Cn1cccc1{tag}", 5),
+            ("COc1ccccc1{tag}", 7),
+            ("CSc1ccccc1{tag}", 7),
+            ("ClCC{tag}", 2),
+            ("BrCCC{tag}", 3),
+            ("[NH4+].CC{tag}", 2),
+            ("CC(Cl)C{tag}", 3),
+        ],
+    )
+    def test_load_tagged_smiles_index(self, smiles, tagged_index):
+        tagged = mb.load(smiles, smiles=True)
+        tags = [i for i, p in enumerate(tagged.particles()) if p.particle_tag]
+        assert tags == [tagged_index]
+
+    def test_load_tagged_smiles_multiple_tags(self):
+        tagged = mb.load("C{a}c1ccc(O{b})cc1C{c}", smiles=True)
+        tags = {
+            p.particle_tag: i
+            for i, p in enumerate(tagged.particles())
+            if p.particle_tag
+        }
+        assert tags == {"a": 0, "b": 5, "c": 8}
+
+    def test_load_tagged_smiles_seed(self):
+        tagged = mb.load("C{a}C", smiles=True, seed=3)
+        assert next(tagged.particles()).particle_tag == "a"
+
+    def test_load_tagged_smiles_explicit_hydrogen(self):
+        with pytest.raises(ValueError, match="explicit"):
+            mb.load("[H]C{a}C", smiles=True)
+
     def test_tag_hydrogens(self):
         comp = mb.load("C{head}CC", smiles=True, tag_hydrogens=True)
         assert comp[0].particle_tag == "head"
@@ -2772,3 +2949,157 @@ class TestCompound(BaseTest):
         comp2 = mb.clone(comp)
         for p1, p2 in zip(comp.particles(), comp2.particles()):
             assert p1.particle_tag == p2.particle_tag
+
+    def test_clone_referrers_do_not_mutate_template(self, ethane):
+        template_referrers = {child: set(child.referrers) for child in ethane.children}
+        cloned = mb.clone(ethane)
+        for child, expected in template_referrers.items():
+            assert child.referrers == expected
+        for target in cloned.labels.values():
+            if isinstance(target, list):
+                for subpart in target:
+                    assert cloned in subpart.referrers
+                    assert ethane not in subpart.referrers
+            else:
+                assert cloned in target.referrers
+                assert ethane not in target.referrers
+
+    def test_remove_cleans_list_labels_and_cloned_ports(self):
+        comp = mb.load("CC", smiles=True)
+        c0 = comp["C[0]"]
+        port = mb.Port(anchor=c0, orientation=[0, 1, 0], separation=0.07)
+        comp.add(port, label="up")
+        cloned = mb.clone(comp)
+        cloned_port = cloned["up"]
+        cloned.remove(cloned_port)
+        assert "up" not in cloned.labels
+        assert cloned_port not in cloned.children
+
+        h0 = cloned["H[0]"]
+        cloned.remove(h0)
+        assert "H[0]" not in cloned.labels
+        assert h0 not in cloned.labels["all-Hs"]
+        # Ghost port from removing H[0] is pruned from all-ports too.
+        assert all(p.parent is cloned for p in cloned.labels.get("all-ports", []))
+        # Adding another auto-numbered port after removal does not collide.
+        extra = mb.Port(anchor=cloned["C[0]"], orientation=[0, 0, 1], separation=0.07)
+        cloned.add(extra, label="port[$]")
+        assert extra in cloned.labels["all-ports"]
+
+    def test_n_direct_bonds_matches_direct_bonds(self):
+        for smiles in ("C", "CC", "c1ccccc1", "CC(=O)O", "CC(c1ccccc1)"):
+            mol = mb.load(smiles, smiles=True)
+            for particle in mol.particles():
+                expected = len(particle.direct_bonds(graph_depth=1))
+                assert particle.n_direct_bonds == expected
+        solo = mb.Compound(name="Ar")
+        assert solo.n_direct_bonds == 0
+        container = mb.Compound()
+        container.add(mb.Compound(name="A"))
+        container.add(mb.Compound(name="B"))
+        assert container[0].n_direct_bonds == 0
+
+    def test_batch_add_merges_bond_graphs(self):
+        c1 = mb.load("C=C", smiles=True)
+        c2 = mb.load("CC", smiles=True)
+        parent = mb.Compound(name="parent")
+        parent.bond_graph.add_node(parent)
+        parent.add([c1, c2])
+
+        assert not parent.bond_graph.has_node(parent)
+        assert c1.bond_graph is None
+        assert c2.bond_graph is None
+        assert parent.n_bonds == 12
+        bond_orders = [
+            data.get("bond_order") for _, _, data in parent.bond_graph.edges(data=True)
+        ]
+        assert 2.0 in bond_orders
+        assert 1.0 in bond_orders
+
+    def test_get_child_indices_multiple_children(self, ethane):
+        container = mb.Compound(name="pair")
+        c1 = mb.clone(ethane)
+        c2 = mb.clone(ethane)
+        container.add([c1, c2])
+        assert container.get_child_indices(c1) == list(range(c1.n_particles))
+        assert container.get_child_indices(c2) == list(
+            range(c1.n_particles, c1.n_particles + c2.n_particles)
+        )
+        with pytest.raises(ValueError):
+            container.get_child_indices(ethane)
+
+    def test_batch_remove_and_flatten_preserve_topology(self):
+        chain = mb.Compound(name="chain")
+        units = [mb.load("CC", smiles=True) for _ in range(10)]
+        chain.add(units)
+        for i in range(9):
+            chain.add_bond((units[i]["C[1]"], units[i + 1]["C[0]"]))
+
+        # Batch remove half the units and verify labels and parents are cleaned up.
+        to_drop = units[:5]
+        chain.remove(to_drop)
+        assert chain.n_particles == 5 * 8
+        assert len(chain.children) == 5
+        for unit in to_drop:
+            assert unit.parent is None
+            assert unit not in chain.labels.get("all-Compounds", [])
+
+        # Flatten remaining hierarchy and verify particles and bonds are preserved.
+        n_particles_before = chain.n_particles
+        n_bonds_before = chain.n_bonds
+        chain.flatten(inplace=True)
+        assert chain.n_particles == n_particles_before
+        assert chain.n_bonds == n_bonds_before
+        assert all(
+            isinstance(child, mb.Port) or not child.children for child in chain.children
+        )
+
+    def test_remove_clears_labels_on_removed_compound(self, ethane):
+        system = mb.Compound(name="system")
+        a, b = mb.clone(ethane), mb.clone(ethane)
+        system.add([a, b])
+        b_particles = list(b.particles())
+        system.remove(b)
+        assert not b.labels
+        for particle in b_particles:
+            assert b not in particle.referrers
+
+    def test_remove_ignores_port_only_children(self, ethane):
+        system = mb.Compound(name="system")
+        a, b = mb.clone(ethane), mb.clone(ethane)
+        system.add([a, b])
+        holder = mb.Compound(name="holder")
+        holder.add(mb.Port(anchor=next(b.particles())))
+        b.add(holder)
+        system.remove(list(b.particles()))
+        assert b not in system.children
+        assert system.n_particles == a.n_particles
+
+    def test_clone_fields_do_not_alias(self, ethane):
+        ethane.box = mb.Box([2.0, 3.0, 4.0])
+        ethane[0]._tag = {"group": [1, 2]}
+        ethane[0].index = [0, 1]
+        ethane[1].pos = (1.0, 2.0, 3.0)
+        cloned = mb.clone(ethane)
+
+        assert cloned.box is not ethane.box
+        assert cloned.box.vectors is not ethane.box.vectors
+        assert np.allclose(cloned.box.vectors, ethane.box.vectors)
+        cloned.box.precision = 2
+        assert ethane.box.precision == 6
+
+        for orig_p, clone_p in zip(ethane.particles(), cloned.particles()):
+            if isinstance(orig_p._pos, np.ndarray):
+                assert clone_p._pos is not orig_p._pos
+            assert np.allclose(clone_p._pos, orig_p._pos)
+            assert clone_p.element == orig_p.element
+
+        cloned[0]._tag["group"].append(3)
+        assert ethane[0]._tag == {"group": [1, 2]}
+        cloned[0].index.append(2)
+        assert ethane[0].index == [0, 1]
+        assert cloned[1]._pos == (1.0, 2.0, 3.0)
+
+        orig_pos0 = ethane[0].pos.copy()
+        cloned[0].pos[0] += 5.0
+        assert np.allclose(ethane[0].pos, orig_pos0)

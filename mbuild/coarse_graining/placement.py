@@ -12,6 +12,7 @@ import numpy as np
 
 from mbuild.utils.geometry import kabsch
 from mbuild.utils.io import import_
+from mbuild.utils.periodic import minimum_image
 
 logger = logging.getLogger(__name__)
 
@@ -106,13 +107,6 @@ def generate_positions(
         for node in atoms:
             positions[node] = group_anchor + local_xyz[rel_index[node]]
     return positions
-
-
-def minimum_image(vector, box_lengths):
-    """Return ``vector`` under the minimum image, or unchanged without a box."""
-    if box_lengths is None:
-        return vector
-    return vector - np.round(vector / box_lengths) * box_lengths
 
 
 def _embedded_fragment_coords(molecule, atoms, rel_index, embed_cache, seed):
@@ -375,13 +369,18 @@ def _embed_fragment(elements, charges, edges, seed):
 
     fragment = fragment.GetMol()
     Chem.SanitizeMol(fragment)
-    if AllChem.EmbedMolecule(fragment, randomSeed=seed) != 0:
-        if AllChem.EmbedMolecule(fragment, randomSeed=seed, useRandomCoords=True) != 0:
-            raise ValueError(f"RDKit failed to embed fragment {elements}.")
-    try:
+    if (
+        AllChem.EmbedMolecule(fragment, randomSeed=seed) != 0
+        and AllChem.EmbedMolecule(fragment, randomSeed=seed, useRandomCoords=True) != 0
+    ):
+        raise ValueError(f"RDKit failed to embed fragment {elements}.")
+    # UFF parameters can be missing; keep raw DG coordinates in that case
+    if AllChem.UFFHasAllMoleculeParams(fragment):
         AllChem.UFFOptimizeMolecule(fragment)
-    except Exception:  # UFF parameters can be missing; keep raw DG coordinates
-        pass
+    else:
+        logger.debug(
+            f"Missing UFF parameters for fragment {elements}; skipping optimization."
+        )
 
     # Angstrom -> nm
     xyz = fragment.GetConformer().GetPositions() / 10.0

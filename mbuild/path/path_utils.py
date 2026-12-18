@@ -65,9 +65,9 @@ def check_path(
     new_point,
     radius,
     tolerance,
-    pbc=np.array([False, False, False], dtype=bool),
-    box_lengths=np.array([np.inf, np.inf, np.inf], dtype=np.float32),
-    excluded_indices=np.empty(0, dtype=np.int64),
+    pbc=None,
+    box_lengths=None,
+    excluded_indices=None,
 ):
     """Default check path method for HardSphereRandomWalk.
 
@@ -100,11 +100,19 @@ def check_path(
     """
     if existing_points is None or existing_points.size == 0:
         return True
+    # Set defaults for these params
+    if pbc is None:
+        pbc = np.array([False, False, False], dtype=np.bool_)
+    if box_lengths is None:
+        box_lengths = np.array([np.inf, np.inf, np.inf], dtype=np.float32)
+    if excluded_indices is None:
+        excluded_indices = np.empty(0, dtype=np.int64)
+
     min_sq_dist = (radius - tolerance) ** 2
     n_excluded = excluded_indices.shape[0]
     next_excluded = 0  # counter to increment along excluded_indices, which is sorted
     use_pbc = np.array(
-        [pbc[j] and not (box_lengths[j] + 1 == box_lengths[j]) for j in range(3)]
+        [pbc[j] and box_lengths[j] + 1 != box_lengths[j] for j in range(3)]
     )
     for i in range(existing_points.shape[0]):
         # excluded_indices ascends alongside i, so one comparison per point
@@ -127,10 +135,32 @@ def check_path(
 def target_sq_distances(
     target_coordinate,
     new_points,
-    pbc=np.array([False, False, False], dtype=bool),
-    box_lengths=np.array([np.inf, np.inf, np.inf], dtype=np.float32),
+    pbc=None,
+    box_lengths=None,
 ):
-    """Return squared distances from target_coordinate to new_points."""
+    """
+    Return squared distances from target_coordinate to new_points.
+
+    Parameters
+    ----------
+    target_coordinate : np.ndarray
+        Single coordinate [x, y, z]
+    new_points : np.ndarray
+        Array of coordinates with shape (n, 3)
+    pbc : np.ndarray
+        Boolean array indicating periodic boundary conditions for each axis
+    box_lengths : np.ndarray
+        Box lengths for periodic boundary conditions
+
+    Returns
+    -------
+    np.ndarray
+        Squared distances from target to each point in new_points
+    """
+    if pbc is None:
+        pbc = np.array([False, False, False], dtype=np.bool_)
+    if box_lengths is None:
+        box_lengths = np.array([np.inf, np.inf, np.inf], dtype=np.float32)
     n_points = new_points.shape[0]
     sq_distances = np.empty(n_points, dtype=np.float32)
     for i in range(n_points):
@@ -149,27 +179,44 @@ def target_sq_distances(
 
 
 @njit(cache=True, fastmath=True)
-def local_density(candidate, target_coords, r_cut):
-    """Return number of target-type sites within r_cut of candidate."""
+def local_density(candidate, target_coords, r_cut, pbc=None, box_lengths=None):
+    """Return number of target-type sites within r_cut of candidate.
+
+    On axes where ``pbc`` is True, distances use the minimum image, which
+    requires ``r_cut`` to be less than half of ``box_lengths`` on those axes.
+    """
+    if pbc is None:
+        pbc = np.array([False, False, False], dtype=np.bool_)
+    if box_lengths is None:
+        box_lengths = np.array([np.inf, np.inf, np.inf], dtype=np.float32)
     r2_cut = r_cut * r_cut
     density = 0
     for i in range(target_coords.shape[0]):
-        dx = candidate[0] - target_coords[i, 0]
-        dy = candidate[1] - target_coords[i, 1]
-        dz = candidate[2] - target_coords[i, 2]
-        dist2 = dx * dx + dy * dy + dz * dz
+        dist2 = 0.0
+        for j in range(3):
+            d = candidate[j] - target_coords[i, j]
+            if pbc[j]:
+                d -= np.round(d / box_lengths[j]) * box_lengths[j]
+            dist2 += d * d
         if dist2 < r2_cut:
             density += 1
     return density
 
 
 @njit(cache=True, fastmath=True)
-def target_density(candidates, target_coords, r_cut):
-    """For a batch of candidate sites, calculate local density of target site-types."""
+def target_density(candidates, target_coords, r_cut, pbc=None, box_lengths=None):
+    """For a batch of candidate sites, calculate local density of target site-types.
+
+    ``pbc`` and ``box_lengths`` are passed to ``local_density``.
+    """
+    if pbc is None:
+        pbc = np.array([False, False, False], dtype=np.bool_)
+    if box_lengths is None:
+        box_lengths = np.array([np.inf, np.inf, np.inf], dtype=np.float32)
     n = candidates.shape[0]
     out = np.empty(n, dtype=np.float32)
     for i in range(n):
-        out[i] = local_density(candidates[i], target_coords, r_cut)
+        out[i] = local_density(candidates[i], target_coords, r_cut, pbc, box_lengths)
     return out
 
 
@@ -210,55 +257,12 @@ def rotate_vector(v, axis, theta):
 
 
 @njit(cache=True, fastmath=True)
-def calculate_sq_distances(
-    target_coordinate,
-    new_points,
-    pbc=np.array([False, False, False], dtype=bool),
-    box_lengths=np.array([np.inf, np.inf, np.inf], dtype=np.float32),
-):
-    """
-    Return squared distances from target_coordinate to new_points.
-
-    Parameters
-    ----------
-    target_coordinate : np.ndarray
-        Single coordinate [x, y, z]
-    new_points : np.ndarray
-        Array of coordinates with shape (n, 3)
-    pbc : np.ndarray
-        Boolean array indicating periodic boundary conditions for each axis
-    box_lengths : np.ndarray
-        Box lengths for periodic boundary conditions
-
-    Returns
-    -------
-    np.ndarray
-        Squared distances from target to each point in new_points
-    """
-    n_points = new_points.shape[0]
-    sq_distances = np.empty(n_points, dtype=np.float32)
-    for i in range(n_points):
-        dx = target_coordinate[0] - new_points[i, 0]
-        dy = target_coordinate[1] - new_points[i, 1]
-        dz = target_coordinate[2] - new_points[i, 2]
-        # Apply PBC per-axis
-        if pbc[0]:
-            dx -= np.round(dx / box_lengths[0]) * box_lengths[0]
-        if pbc[1]:
-            dy -= np.round(dy / box_lengths[1]) * box_lengths[1]
-        if pbc[2]:
-            dz -= np.round(dz / box_lengths[2]) * box_lengths[2]
-        sq_distances[i] = dx * dx + dy * dy + dz * dz
-    return sq_distances
-
-
-@njit(cache=True, fastmath=True)
 def find_candidates_within_radius(
     target_coordinate,
     candidate_points,
     radius,
-    pbc=np.array([False, False, False], dtype=bool),
-    box_lengths=np.array([np.inf, np.inf, np.inf], dtype=np.float32),
+    pbc=None,
+    box_lengths=None,
 ):
     """
     Find indices of candidate points within radius of target coordinate.
@@ -281,6 +285,10 @@ def find_candidates_within_radius(
     np.ndarray
         Boolean mask of points within radius
     """
+    if pbc is None:
+        pbc = np.array([False, False, False], dtype=np.bool_)
+    if box_lengths is None:
+        box_lengths = np.array([np.inf, np.inf, np.inf], dtype=np.float32)
     n_points = candidate_points.shape[0]
     r2_cut = radius * radius
     within_radius = np.empty(n_points, dtype=np.bool_)

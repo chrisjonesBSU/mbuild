@@ -6,8 +6,8 @@ import logging
 import math
 import time
 from collections import defaultdict
-from itertools import combinations_with_replacement
-from typing import Sequence
+from collections.abc import Sequence
+from itertools import combinations_with_replacement, pairwise
 
 import networkx as nx
 import numpy as np
@@ -27,10 +27,10 @@ from mbuild.path.points import (
     generate_trials,
     get_initial_point,
     get_second_point,
-    nearest_image,
 )
 from mbuild.path.termination import NumSites, Termination, Terminator
 from mbuild.utils.io import import_
+from mbuild.utils.periodic import minimum_image, nearest_image
 
 logger = logging.getLogger(__name__)
 
@@ -106,20 +106,13 @@ class Path:
                 self.beads = bead_name.astype(BEAD_NAME_DTYPE)
             elif isinstance(bead_name, list):
                 self.beads = np.array(bead_name, dtype=BEAD_NAME_DTYPE)
-            for idx in range(len((self.coordinates))):
+            for idx in range(len(self.coordinates)):
                 self.bond_graph.add_node(idx)
         # Nothing is defined, create empty place holders for coords, bond graph and bead names
         else:
             self.coordinates = np.array([], dtype=np.float32)
             self.bond_graph = nx.Graph()
             self.beads = np.array([], dtype=BEAD_NAME_DTYPE)
-
-    def __eq__(self, other):
-        return (
-            np.all(self.coordinates == other.coordinates)
-            and np.all(self.beads == other.beads)
-            and nx.is_isomorphic(self.bond_graph, other.bond_graph)
-        )
 
     def __add__(self, other):
         coordinates = np.concat((self.coordinates, other.coordinates))
@@ -246,16 +239,16 @@ class Path:
         if connectivity == "disconnected":
             return
         elif connectivity == "linear":
-            for idx1, idx in zip(indices, indices[1:]):
+            for idx1, idx in pairwise(indices):
                 add_edge(idx1, idx)
         elif connectivity == "link-linear":
-            for idx1, idx in zip(indices, indices[1:]):
+            for idx1, idx in pairwise(indices):
                 add_edge(idx1, idx)
             if attach_index in self.bond_graph.nodes:
                 # link to previous node
                 add_edge(attach_index, indices[0])
         elif connectivity == "cycle":
-            for idx1, idx in zip(indices, indices[1:]):
+            for idx1, idx in pairwise(indices):
                 add_edge(idx1, idx)
             add_edge(indices[0], indices[-1])
         else:
@@ -286,7 +279,7 @@ class Path:
                 xyz=self.coordinates[indices[0]],
             )
 
-        for idx1, idx in zip(indices, indices[1:]):
+        for idx1, idx in pairwise(indices):
             if idx >= n_coords:
                 raise ValueError(
                     f"Index {idx=} is out of bounds for Path with {n_coords}"
@@ -323,8 +316,8 @@ class Path:
             pos_v = nearest_image(
                 self.coordinates[u],
                 pos_v,
-                np.asarray(pbc, dtype=np.bool_),
                 np.asarray(box_lengths, dtype=np.float64),
+                np.asarray(pbc, dtype=np.bool_),
             )
         bond_vec = pos_v - self.coordinates[u]
         bond_length = np.linalg.norm(bond_vec)
@@ -338,13 +331,17 @@ class Path:
 
     def remove_nodes(self, nodes_to_remove):
         """Remove coordinates, bead_names, and update bond_graph concurrently."""
+        nodes_to_remove = list(nodes_to_remove)
         mask = np.ones(len(self.coordinates), dtype=bool)
-        mask[list(nodes_to_remove)] = False
+        mask[nodes_to_remove] = False
         self.bond_graph.remove_nodes_from(nodes_to_remove)
-        G = self.bond_graph
-        self.bond_graph = nx.convert_node_labels_to_integers(
-            G, first_label=0
-        )  # renumber 0 to n
+        n_keep = int(mask.sum())
+        # Removing trailing nodes leaves the labels 0 to n_keep - 1 in place
+        if sorted(nodes_to_remove) != list(range(n_keep, len(self.coordinates))):
+            G = self.bond_graph
+            self.bond_graph = nx.convert_node_labels_to_integers(
+                G, first_label=0
+            )  # renumber 0 to n
 
         self.coordinates = self.coordinates[mask]
         self.beads = self.beads[mask]
@@ -353,7 +350,6 @@ class Path:
         self, u, min_bond_length, max_bond_length, excluded_bond_depth=0
     ):
         """Don't add a new particle."""
-        pass
         # return candidate_neighbors
 
     def get_bonded_sites(self):
@@ -457,23 +453,26 @@ class Path:
 
         return backmap(self, fragments, **kwargs)
 
-    def to_mol2(self):
-        """Convert a path to a .mol2 file."""
+    def to_mol2(self, filename=None):
+        """Write the path as MOL2, without converting it to a Compound.
+
+        Parameters
+        ----------
+        filename : str, optional
+            File to write the MOL2 block to.
+
+        Returns
+        -------
+        str
+            The MOL2 block.
+        """
         from mbuild.path.formats import to_mol2 as _to_mol2
 
-        return _to_mol2(self)
-
-    def to_mol(self):
-        """Convert mBuild Path to SDF/MOL format."""
-        from mbuild.path.formats import to_mol as _to_mol
-
-        return _to_mol(self)
-
-    def to_mol3000(self):
-        """Convert mBuild Path to SDF/MOL V3000 format."""
-        from mbuild.path.formats import to_mol3000 as _to_mol3000
-
-        return _to_mol3000(self)
+        mol2 = _to_mol2(self)
+        if filename is not None:
+            with open(filename, "w") as f:
+                f.write(mol2 + "\n")
+        return mol2
 
     def visualize(self, radius, hide_periodic_bonds=False):
         """Visualize a path with py3Dmol.
@@ -558,8 +557,11 @@ class Path:
 
         Parameters
         ----------
-        box : list, optional
-            list of [Lx, Ly, Lz] to use for checking for periodic bonds. Assume centered at (0,0,0)
+        box : CuboidConstraint, Box or array-like of shape (3,), optional
+            Box used to measure bonds across periodic boundaries. An array-like
+            ``[Lx, Ly, Lz]`` or a ``Box`` is periodic on every axis; a
+            ``CuboidConstraint`` uses its ``pbc`` flags. If None, no periodic
+            wrapping is applied.
 
         Returns
         -------
@@ -569,6 +571,7 @@ class Path:
             Dictionary mapping sorted bead-type tuples to lists of bonds.
         """
         positions = self.coordinates
+        box_lengths, pbc = _box_periodicity(box)
         bond_lengths = {}
         beads = set(self.beads)
         bond_types = list(combinations_with_replacement(beads, 2))
@@ -577,16 +580,7 @@ class Path:
         }
 
         for i, j in self.bond_graph.edges():
-            delta = positions[j] - positions[i]
-            if isinstance(box, CuboidConstraint):
-                box_arr = box.box_lengths
-                delta -= np.round(delta / box_arr) * box_arr
-            elif isinstance(box, Box):
-                box_arr = box.lengths
-                delta -= np.round(delta / box_arr) * box_arr
-            elif isinstance(box, list):
-                box_arr = np.array(box)
-                delta -= np.round(delta / box_arr) * box_arr
+            delta = minimum_image(positions[j] - positions[i], box_lengths, pbc)
             bl = np.linalg.norm(delta)
             bond_lengths[(i, j)] = bl
             bond_name = tuple(sorted((str(self.beads[i]), str(self.beads[j]))))
@@ -596,12 +590,10 @@ class Path:
         print(f"Min bond length: {min(bond_lengths.values()):.4f}")
         print(f"Max bond length: {max(bond_lengths.values()):.4f}")
         print(f"Mean bond length: {np.mean(list(bond_lengths.values())):.4f}")
-        for key in bond_typesDict:
-            if not len(bond_typesDict[key]):
+        for key, value in bond_typesDict.items():
+            if not len(value):
                 continue
-            print(
-                f"{key}: Max={max(bond_typesDict[key]):.2f}, Min={min(bond_typesDict[key]):.2f}"
-            )
+            print(f"{key}: Max={max(value):.2f}, Min={min(value):.2f}")
 
         return bond_lengths, bond_typesDict
 
@@ -610,8 +602,9 @@ class Path:
 
         Parameters
         ----------
-        box : array-like of shape (3,), optional
-            Box dimensions [Lx, Ly, Lz]. If None, no periodic wrapping is applied.
+        box : CuboidConstraint, Box or array-like of shape (3,), optional
+            Box used to measure angles across periodic boundaries, as in
+            `print_bond_lengths`. If None, no periodic wrapping is applied.
 
         Returns
         -------
@@ -623,6 +616,7 @@ class Path:
         from itertools import combinations, combinations_with_replacement
 
         positions = self.coordinates
+        box_lengths, pbc = _box_periodicity(box)
         angles = {}
         beads = set(self.beads)
 
@@ -639,16 +633,9 @@ class Path:
                 continue
 
             for i_node, k_node in combinations(neighbors, 2):
-                # Vector from center to i
-                delta_i = positions[i_node] - positions[center_node]
-                if box is not None:
-                    box_arr = np.array(box)
-                    delta_i -= np.round(delta_i / box_arr) * box_arr
-
-                # Vector from center to k
-                delta_k = positions[k_node] - positions[center_node]
-                if box is not None:
-                    delta_k -= np.round(delta_k / box_arr) * box_arr
+                center = positions[center_node]
+                delta_i = minimum_image(positions[i_node] - center, box_lengths, pbc)
+                delta_k = minimum_image(positions[k_node] - center, box_lengths, pbc)
 
                 # Compute angle via dot product
                 cos_angle = np.dot(delta_i, delta_k) / (
@@ -671,11 +658,11 @@ class Path:
         print(f"Min angle: {min(angles.values()):.2f}°")
         print(f"Max angle: {max(angles.values()):.2f}°")
         print(f"Mean angle: {np.mean(list(angles.values())):.2f}°")
-        for key in angle_typesDict:
-            if not len(angle_typesDict[key]):
+        for key, value in angle_typesDict.items():
+            if not len(value):
                 continue
             print(
-                f"{key}: Max={max(angle_typesDict[key]):.2f}°, Min={min(angle_typesDict[key]):.2f}°, Mean={np.mean(angle_typesDict[key]):.2f}°"
+                f"{key}: Max={max(value):.2f}°, Min={min(value):.2f}°, Mean={np.mean(value):.2f}°"
             )
 
         return angles, angle_typesDict
@@ -695,15 +682,15 @@ class Path:
 
 
 def lamellar(
-    path: "Path | None" = None,
+    path: Path | None = None,
     cell: Sequence[float] = (1, 1, 1),
     repeat_units: Sequence[int] = (1, 1, 1),
     initial_point: Sequence[float] = (0.0, 0.0, 0.0),
     left_to_right: bool = True,
     lattice_centerings: str = "primitive",
     base_centered_face: str = "ab",
-    bead_name: "str | BeadNamer" = "_A",
-) -> "Path":
+    bead_name: str | BeadNamer = "_A",
+) -> Path:
     """Generate a 2-D or 3-D lamellar path threading an orthogonal lattice.
 
     A single chain visits every site of the lattice exactly once, so the path
@@ -1334,6 +1321,15 @@ def hard_sphere_random_walk(
     )
     if path is None:  # Create empty path
         path = Path()
+    if (
+        state.attaches_to_path
+        and state.starting_from_site
+        and state.initial_point in path.bond_graph
+    ):
+        neighbors = list(path.bond_graph.neighbors(state.initial_point))
+        # A branch point has no single reference bond, so it keeps a uniform direction
+        if len(neighbors) == 1:
+            state.attach_neighbor_index = neighbors[0]
 
     if termination is None:  # handle default termination args
         raise ValueError(
@@ -1341,9 +1337,7 @@ def hard_sphere_random_walk(
         )
     elif isinstance(termination, int):
         termination = Termination(NumSites(termination))
-    elif isinstance(termination, (tuple, list)):
-        termination = Termination(termination)
-    elif isinstance(termination, Terminator):
+    elif isinstance(termination, (tuple, list, Terminator)):
         termination = Termination(termination)
     elif not isinstance(termination, Termination):
         raise ValueError(f"Bad input {termination=} to hard_sphere_random_walk")
@@ -1382,7 +1376,7 @@ def hard_sphere_random_walk(
 
     # Initialize coordinates based on starting conditions
     # The path used for this random walk contains previous sites
-    if not path.coordinates.size == 0:
+    if path.coordinates.size != 0:
         coordinates = np.concatenate(
             (
                 path.coordinates.astype(np.float32),
@@ -1462,7 +1456,7 @@ def hard_sphere_random_walk(
     while not walk_finished:
         batch_angles, batch_vectors = generate_trials(state)
         pos1 = coordinates[state.count - 1]
-        pos2 = nearest_image(pos1, coordinates[state.count - 2], pbc, box_lengths)
+        pos2 = nearest_image(pos1, coordinates[state.count - 2], box_lengths, pbc)
         candidates = next_step(
             pos1=pos1,
             pos2=pos2,
@@ -1484,10 +1478,7 @@ def hard_sphere_random_walk(
             )
         # Handle position for PBCs.
         if any(pbc):
-            candidates = (
-                volume_constraint.mins
-                + np.mod(candidates - volume_constraint.mins, box_lengths)
-            ).astype(np.float32)
+            candidates = volume_constraint.wrap(candidates).astype(np.float32)
         # Check candidate sites
         accept_xyz = None
         existing_points = coordinates[: state.count]
@@ -1601,6 +1592,10 @@ class RandomWalkState:
         path that this walk starts from
     starting_from_site : bool
         True when initial_point is an index of a site in an existing path
+    attach_neighbor_index : int or None
+        The only bonded neighbor of the site a ``link-linear`` walk starts
+        from, used as the reference for the first bond angle. None when that
+        site has no bonded neighbor or more than one.
     include_compound : mbuild.compound.Compound, default None
         If an mBuild Compound is given, the random walk with include its coordinates
         when checking for overlapping sites.
@@ -1701,6 +1696,7 @@ class RandomWalkState:
                 if self.starting_from_site
                 else self.previous_count - 1
             )
+        self.attach_neighbor_index = None
         self.initial_point_distance = (
             self.bond_length
             if self.attaches_to_path
@@ -1982,3 +1978,18 @@ def _thread_columns(
 
         coordinates.extend(sites)
     return coordinates
+
+
+def _box_periodicity(box):
+    """Return ``(box_lengths, pbc)`` for a ``box`` argument of the Path print methods.
+
+    A ``CuboidConstraint`` uses its own ``pbc`` flags; a ``Box`` or array-like of
+    ``[Lx, Ly, Lz]`` is periodic on every axis. ``None`` gives ``(None, None)``.
+    """
+    if box is None:
+        return None, None
+    if isinstance(box, CuboidConstraint):
+        return box.box_lengths, box.pbc
+    if isinstance(box, Box):
+        return np.asarray(box.lengths, dtype=np.float64), None
+    return np.asarray(box, dtype=np.float64), None

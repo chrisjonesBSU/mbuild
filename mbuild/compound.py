@@ -3,9 +3,8 @@
 import itertools
 import logging
 from collections import OrderedDict
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from copy import deepcopy
-from typing import Sequence
 
 import ele
 import networkx as nx
@@ -19,11 +18,11 @@ from mbuild.bond_graph import BondGraph
 from mbuild.box import Box
 from mbuild.coordinate_transform import _rotate, _translate
 from mbuild.exceptions import MBuildError
-from mbuild.periodic_kdtree import PeriodicKDTree
 from mbuild.utils.geometry import bounding_box
 from mbuild.utils.io import import_
+from mbuild.utils.periodic import minimum_image
 
-__all__ = ["clone", "Compound", "Particle"]
+__all__ = ["Compound", "Particle", "clone"]
 
 logger = logging.getLogger(__name__)
 
@@ -52,14 +51,14 @@ def clone(existing_compound, clone_of=None, root_container=None):
     root_container : mb.Compound, optional, default None,
     """
     if clone_of is None:
-        clone_of = dict()
+        clone_of = {}
 
     newone = existing_compound._clone(clone_of=clone_of, root_container=root_container)
     existing_compound._clone_bonds(clone_of=clone_of)
     return newone
 
 
-class Compound(object):
+class Compound:
     """A building block in the mBuild hierarchy.
 
     Compound is the superclass of all composite building blocks in the mBuild
@@ -170,7 +169,7 @@ class Compound(object):
         port_particle=False,
         formal_charge=None,
     ):
-        super(Compound, self).__init__()
+        super().__init__()
 
         if name:
             if not isinstance(name, str):
@@ -187,7 +186,7 @@ class Compound(object):
             self._pos = np.zeros(3)
 
         self.parent = None
-        self.children = list()
+        self.children = []
         self.labels = OrderedDict()
         self.referrers = set()
 
@@ -239,7 +238,7 @@ class Compound(object):
         """Create an mb.Compound from some mb.BondGraph."""
         assert isinstance(bondgraph, BondGraph)
         cpd = cls()
-        searched_nodes = dict()
+        searched_nodes = {}
         for u, v, border in bondgraph.edges.data("bond_order"):
             new_edge = []
             for node in (u, v):
@@ -268,15 +267,13 @@ class Compound(object):
         if not self.children:
             yield self
         else:
-            for particle in self._particles(include_ports):
-                yield particle
+            yield from self._particles(include_ports)
 
     def _particles(self, include_ports=False):
         """Return all Particles of the Compound."""
         for child in self.successors():
-            if not child.children:
-                if include_ports or not child.port_particle:
-                    yield child
+            if not child.children and (include_ports or not child.port_particle):
+                yield child
 
     def successors(self):
         """Yield Compounds below self in the hierarchy.
@@ -292,8 +289,7 @@ class Compound(object):
             # Parts local to the current Compound.
             yield part
             # Parts further down the hierarchy.
-            for subpart in part.successors():
-                yield subpart
+            yield from part.successors()
 
     def get_child_indices(self, child):
         """Gets the indices of particles belonging to a child compound.
@@ -304,13 +300,9 @@ class Compound(object):
             Compound that belongs to self.children
         """
         if child not in self.children:
-            raise ValueError(f"{child} is not a child in this compound's hierarchy.")
-        parent_hashes = np.array([p.__hash__() for p in self.particles()])
-        child_hashes = np.array([p.__hash__() for p in child.particles()])
-        matching_indices = list(
-            int(np.where(parent_hashes == i)[0][0]) for i in child_hashes
-        )
-        return matching_indices
+            raise ValueError(f"{child} is not a child in this compound's hiearchy.")
+        particle_index = {p: idx for idx, p in enumerate(self.particles())}
+        return [particle_index[p] for p in child.particles()]
 
     @property
     def bond_tag(self):
@@ -432,11 +424,10 @@ class Compound(object):
         )
 
         # if index is specified, ensure we are not selecting an index out of range
-        if index is not None:
-            if index >= len(self.children):
-                raise MBuildError(
-                    f"Index {index} out of range. The number of first level nodes in the tree is {len(self.children)}."
-                )
+        if index is not None and index >= len(self.children):
+            raise MBuildError(
+                f"Index {index} out of range. The number of first level nodes in the tree is {len(self.children)}."
+            )
 
         count = -1
 
@@ -448,13 +439,7 @@ class Compound(object):
             if h["level"] == 0:
                 count = count + 1
             if print_full:
-                if index is None:
-                    tree.create_node(
-                        f"[{h['comp'].name}]: {h['comp'].n_particles} particles, {n_bonds} bonds, {len(h['comp'].children)} children",
-                        f"{h['comp_id']}",
-                        f"{h['parent_id']}",
-                    )
-                elif count == index:
+                if index is None or count == index:
                     tree.create_node(
                         f"[{h['comp'].name}]: {h['comp'].n_particles} particles, {n_bonds} bonds, {len(h['comp'].children)} children",
                         f"{h['comp_id']}",
@@ -481,8 +466,7 @@ class Compound(object):
                 "comp_id": id(child),
                 "comp": child,
             }
-            for subchild in child._get_hierarchy(level + 1):
-                yield subchild
+            yield from child._get_hierarchy(level + 1)
 
     def _get_hierarchy_nodup(self, level=0):
         """Return an array of dictionaries corresponding to hierarchy of the compound, recursively.
@@ -531,8 +515,7 @@ class Compound(object):
                     "n_dup": duplicates[identifier][0],
                 }
 
-                for subchild in child._get_hierarchy_nodup(level + 1):
-                    yield subchild
+                yield from child._get_hierarchy_nodup(level + 1)
                 duplicates[identifier][1] = False
 
     def ancestors(self):
@@ -545,8 +528,7 @@ class Compound(object):
         """
         if self.parent is not None:
             yield self.parent
-            for ancestor in self.parent.ancestors():
-                yield ancestor
+            yield from self.parent.ancestors()
 
     @property
     def root(self):
@@ -826,9 +808,8 @@ class Compound(object):
         check_box_size : bool, optional, default=True
             Checks and warns if compound box is smaller than its bounding box after adding new_child.
         """
-        # Support batch add via lists, tuples and sets.
-        # If iterable, we will first compose all the bondgraphs of individual
-        # Compounds in the list for efficiency
+        # Support batch add via lists, tuples, and sets.
+        # If iterable, merge child bond graphs directly into self.root.bond_graph.
         from mbuild.port import Port
 
         if isinstance(new_child, Iterable) and not isinstance(new_child, str):
@@ -841,29 +822,15 @@ class Compound(object):
                         "the list-like object of child Compounds. "
                         f"total length of labels: {len(label_list)}, new_child: {len(new_child)}."
                     )
-            temp_bond_graphs = []
-            for child in compound_list:
-                # create a list of bond graphs of the children to add
-                if containment:
-                    if child.bond_graph and not isinstance(self, Port):
-                        temp_bond_graphs.append(child.bond_graph)
-
-            # compose children bond_graphs; make sure we actually have graphs to compose
-            children_bond_graph = None
-            if len(temp_bond_graphs) != 0:
-                children_bond_graph = nx.compose_all(temp_bond_graphs)
-
-            if (
-                temp_bond_graphs
-                and not isinstance(self, Port)
-                and children_bond_graph is not None
-            ):
-                # If anything is added at self level, it is no longer a particle
-                # search for self in self.root.bond_graph and remove self
-                if self.root.bond_graph.has_node(self):
-                    self.root.bond_graph.remove_node(self)
-                # Merge the bond graph of all the children into the root's
-                self.root.bond_graph.update(children_bond_graph)
+            if containment and not isinstance(self, Port):
+                root_bg = self.root.bond_graph
+                for child in compound_list:
+                    bg = child.bond_graph
+                    if bg:
+                        # Once self contains children, it is no longer a particle.
+                        if root_bg.has_node(self):
+                            root_bg.remove_node(self)
+                        root_bg.update(bg)
             for i, child in enumerate(compound_list):
                 child.bond_graph = None
                 if label is not None:
@@ -878,7 +845,7 @@ class Compound(object):
             return
 
         if not isinstance(new_child, Compound):
-            raise ValueError(
+            raise TypeError(
                 "Only objects that inherit from mbuild.Compound can be added "
                 f"to Compounds. You tried to add '{new_child}'."
             )
@@ -892,7 +859,7 @@ class Compound(object):
 
         # Create children and labels on the first add operation
         if self.children is None:
-            self.children = list()
+            self.children = []
         if self.labels is None:
             self.labels = OrderedDict()
 
@@ -928,6 +895,9 @@ class Compound(object):
             count = len(self.labels[all_label])
             self.labels[all_label].append(new_child)
             label = label_pattern.format(count)
+            while label in self.labels:
+                count += 1
+                label = label_pattern.format(count)
 
         if not replace and label in self.labels:
             raise MBuildError(f'Label "{label}" already exists in {self}.')
@@ -964,16 +934,13 @@ class Compound(object):
                         "compound box with that of Compound being added."
                     )
 
-        # Check that bounding box is within box after adding compound
-        if self.box and check_box_size:
-            if (
-                np.array(self.box.lengths) < np.array(self.get_boundingbox().lengths)
-            ).any():
-                logger.warning(
-                    "After adding new Compound, Compound.box.lengths < "
-                    "Compound.boundingbox.lengths. There may be particles "
-                    "outside of the defined simulation box"
-                )
+        # Check that particle span fits within box after adding compound
+        if self.box and check_box_size and self._particles_exceed_box(self.box):
+            logger.warning(
+                "After adding new Compound, particles exceed the dimensions "
+                "of Compound.box. There may be particles outside of the "
+                "defined simulation box."
+            )
 
     def remove(self, objs_to_remove, reset_labels=False):
         """Remove children from the Compound cleanly.
@@ -997,47 +964,32 @@ class Compound(object):
             return
 
         # Remove Port objects separately
-        ports_removed = set()
-        for obj in objs_to_remove:
-            if isinstance(obj, Port):
-                ports_removed.add(obj)
-                self._remove(obj)
-                obj.parent.children.remove(obj)
-                self._remove_references(obj)
+        ports_removed = {obj for obj in objs_to_remove if isinstance(obj, Port)}
+        if ports_removed:
+            for port in ports_removed:
+                self._remove(port)
+            self._detach_from_parents(ports_removed)
+            self._remove_references_batch(ports_removed)
 
         objs_to_remove = objs_to_remove - ports_removed
 
-        # Get particles to remove
-        particles_to_remove = set(
-            [particle for obj in objs_to_remove for particle in obj.particles()]
-        )
-
-        # Recursively get container compounds to remove
-        to_remove = list()
-
-        def _check_if_empty(child):
-            if child in to_remove:
-                return
-            if set(child.particles()).issubset(particles_to_remove):
-                if child.parent:
-                    to_remove.append(child)
-                    _check_if_empty(child.parent)
-                else:
-                    logger.warning(f"This will remove all particles in {self}")
+        if not objs_to_remove:
+            if reset_labels:
+                self.reset_labels()
             return
 
-        for particle in particles_to_remove:
-            _check_if_empty(particle)
+        # Get particles to remove and any container compounds they leave empty
+        particles_to_remove = {
+            particle for obj in objs_to_remove for particle in obj.particles()
+        }
+        to_remove = self._collect_empty_ancestors(particles_to_remove)
 
-        # Remove obj from bondgraph
+        # Remove parts from the bond graph, parent lists, and label references
         for removed_part in to_remove:
-            self._remove(removed_part)
-
-        # Remove references to object
-        for removed_part in to_remove:
-            if removed_part.parent is not None:
-                removed_part.parent.children.remove(removed_part)
-            self._remove_references(removed_part)
+            self._remove(removed_part, skip_bond_ports_for=to_remove)
+        self._detach_from_parents(to_remove)
+        if to_remove:
+            self._remove_references_batch(to_remove)
 
         # Remove ghost ports
         self._prune_ghost_ports()
@@ -1086,9 +1038,9 @@ class Compound(object):
             )
             if label is None:
                 if "Port" in child.name:
-                    label = [
+                    label = next(
                         key for key, x in self.labels.items() if id(x) == id(child)
-                    ][0]
+                    )
                     if "port" in label:
                         label = "port[$]"
                 else:
@@ -1116,43 +1068,131 @@ class Compound(object):
                 port.parent.children.remove(port)
                 self._remove_references(port)
 
-    def _remove(self, removed_part):
-        """Worker for remove(). Removes bonds."""
-        if self.root.bond_graph.has_node(removed_part):
-            for neighbor in list(self.root.bond_graph.neighbors(removed_part)):
+    def _collect_empty_ancestors(self, particles_to_remove):
+        """Return removed particles and any ancestor containers left with no particles.
+
+        Counts remaining children that contain particles, per parent, so each
+        parent is scanned once.
+        """
+        from mbuild.port import Port
+
+        to_remove = set()
+        remaining_children = {}
+        warned_root = False
+        pending = list(particles_to_remove)
+
+        while pending:
+            child = pending.pop()
+            if child in to_remove:
+                continue
+            parent = child.parent
+            if parent is None:
+                if not warned_root:
+                    logger.warning(f"This will remove all particles in {self}")
+                    warned_root = True
+                continue
+            to_remove.add(child)
+            if parent not in remaining_children:
+                # Only count children that hold particles; port-only
+                # containers don't keep a parent alive.
+                remaining_children[parent] = sum(
+                    1
+                    for c in parent.children
+                    if not isinstance(c, Port) and next(c.particles(), None) is not None
+                )
+            remaining_children[parent] -= 1
+            if remaining_children[parent] == 0:
+                pending.append(parent)
+
+        return to_remove
+
+    @staticmethod
+    def _detach_from_parents(parts_to_remove):
+        """Remove all parts in `parts_to_remove` from their parent children lists once."""
+        affected_parents = {
+            part.parent for part in parts_to_remove if part.parent is not None
+        }
+        for parent in affected_parents:
+            parent.children = [c for c in parent.children if c not in parts_to_remove]
+
+    def _remove(self, removed_part, skip_bond_ports_for=None):
+        """Worker for remove(). Remove a node and its incident bonds from the bond graph.
+
+        When `skip_bond_ports_for` is provided, bonds whose other endpoint is also
+        being removed in the same batch are dropped without creating temporary ports.
+        """
+        bond_graph = self.root.bond_graph
+        if bond_graph is None or not bond_graph.has_node(removed_part):
+            return
+        for neighbor in list(bond_graph.neighbors(removed_part)):
+            if skip_bond_ports_for is None or neighbor not in skip_bond_ports_for:
                 self.root.remove_bond((removed_part, neighbor))
-            self.root.bond_graph.remove_node(removed_part)
+        bond_graph.remove_node(removed_part)
 
     def _remove_references(self, removed_part):
         """Remove labels pointing to this part and vice versa."""
-        removed_part.parent = None
+        self._remove_references_batch({removed_part})
 
-        # Remove labels in the hierarchy pointing to this part.
-        referrers_to_remove = set()
-        for referrer in removed_part.referrers:
-            if removed_part not in referrer.ancestors():
-                for label, referred_part in list(referrer.labels.items()):
-                    if referred_part is removed_part:
-                        del referrer.labels[label]
-                        referrers_to_remove.add(referrer)
-        removed_part.referrers -= referrers_to_remove
+    def _remove_references_batch(self, removed_parts):
+        """Remove label references for all parts in `removed_parts` in one pass per referrer."""
+        visited, affected_referrers = self._detach_outbound_labels(removed_parts)
+        for referrer in affected_referrers:
+            self._prune_referrer_labels(referrer, visited)
+        for part in visited:
+            part.parent = None
 
-        # Remove labels in this part pointing into the hierarchy.
-        labels_to_delete = []
-        if isinstance(removed_part, Compound):
-            for label, part in list(removed_part.labels.items()):
-                if not isinstance(part, Compound):
-                    for p in part:
-                        self._remove_references(p)
-                elif removed_part not in part.ancestors():
-                    try:
-                        part.referrers.discard(removed_part)
-                    except KeyError:
-                        pass
+    @staticmethod
+    def _detach_outbound_labels(removed_parts):
+        """Clear outbound labels on removed parts and collect affected referrers."""
+        pending = list(removed_parts)
+        visited = set()
+        affected_referrers = set()
+
+        while pending:
+            part = pending.pop()
+            if part in visited:
+                continue
+            visited.add(part)
+            affected_referrers.update(part.referrers)
+            if not (isinstance(part, Compound) and part.labels):
+                continue
+            labels_to_delete = []
+            for label, target in list(part.labels.items()):
+                if isinstance(target, list):
+                    pending.extend(sub for sub in target if sub not in visited)
+                elif isinstance(target, Compound) and part not in target.ancestors():
+                    target.referrers.discard(part)
+                    labels_to_delete.append(label)
+            for label in labels_to_delete:
+                part.labels.pop(label, None)
+
+        return visited, affected_referrers
+
+    @staticmethod
+    def _prune_referrer_labels(referrer, removed_parts):
+        """Delete entries in `referrer.labels` that point to any part in `removed_parts`."""
+        referrer_ancestors = set(referrer.ancestors())
+        for label, referred_part in list(referrer.labels.items()):
+            if isinstance(referred_part, list):
+                kept = []
+                changed = False
+                for part in referred_part:
+                    if part in removed_parts and part not in referrer_ancestors:
+                        part.referrers.discard(referrer)
+                        changed = True
                     else:
-                        labels_to_delete.append(label)
-        for label in labels_to_delete:
-            removed_part.labels.pop(label, None)
+                        kept.append(part)
+                if changed:
+                    if kept:
+                        referrer.labels[label] = kept
+                    else:
+                        del referrer.labels[label]
+            elif (
+                referred_part in removed_parts
+                and referred_part not in referrer_ancestors
+            ):
+                del referrer.labels[label]
+                referred_part.referrers.discard(referrer)
 
     def referenced_ports(self):
         """Return all Ports referenced by this Compound.
@@ -1270,15 +1310,18 @@ class Compound(object):
         int
             The number of compounds this compound is directly bonded to.
         """
-        if list(self.particles()) != [self]:
+        if self.children:
             raise MBuildError(
                 "The direct_bonds method can only "
                 "be used on compounds at the bottom of their hierarchy."
             )
-        if self.direct_bonds(graph_depth=1):
-            return len(self.direct_bonds(graph_depth=1))
-        else:
+        if not self.parent:
             return 0
+        bond_graph = self.root.bond_graph
+        if bond_graph is None or not bond_graph.has_node(self):
+            return 0
+        neighbors = bond_graph[self]
+        return len(neighbors) - (1 if self in neighbors else 0)
 
     @property
     def n_bonds(self):
@@ -1331,43 +1374,8 @@ class Compound(object):
     def generate_bonds(self, name_a, name_b, dmin, dmax):
         """Add Bonds between all pairs of types a/b within [dmin, dmax].
 
-        Parameters
-        ----------
-        name_a : str
-            The name of one of the Particles to be in each bond
-        name_b : str
-            The name of the other Particle to be in each bond
-        dmin : float
-            The minimum distance (in nm) between Particles for considering a bond
-        dmax : float
-            The maximum distance (in nm) between Particles for considering a bond
-        """
-        if self.box is None:
-            self.box = self.get_boundingbox()
-        particle_kdtree = PeriodicKDTree.from_compound(compound=self, leafsize=10)
-        particle_array = np.array(list(self.particles()))
-        added_bonds = list()
-        for p1 in self.particles_by_name(name_a):
-            nearest = self.particles_in_range(
-                p1,
-                dmax,
-                max_particles=20,
-                particle_kdtree=particle_kdtree,
-                particle_array=particle_array,
-            )
-            for p2 in nearest:
-                if p2 == p1:
-                    continue
-                bond_tuple = (p1, p2) if id(p1) < id(p2) else (p2, p1)
-                if bond_tuple in added_bonds:
-                    continue
-                min_dist = self.min_periodic_distance(p2.pos, p1.pos)
-                if (p2.name == name_b) and (dmin <= min_dist <= dmax):
-                    self.add_bond((p1, p2))
-                    added_bonds.append(bond_tuple)
-
-    def freud_generate_bonds(self, name_a, name_b, dmin, dmax):
-        """Add Bonds between all pairs of types a/b within [dmin, dmax].
+        Distances respect ``self.periodicity``. If the compound has no box,
+        its bounding box is used for the search; ``self.box`` is not modified.
 
         Parameters
         ----------
@@ -1381,39 +1389,40 @@ class Compound(object):
             The maximum distance (in nm) between Particles for considering a bond
         """
         freud = import_("freud")
-        moved_positions, freud_box = self.to_freud()
-        a_indices = []
-        b_indices = []
-        for i, part in enumerate(self.particles()):
-            if part.name == name_a:
-                a_indices.append(i)
-            if part.name == name_b:
-                b_indices.append(i)
-        # If we are looking to create bonds between the same species
-        # then the indices added to a_indices and b_indices will be identical.
-        # In this case we need to make sure that we don't try to bond a particle
-        # to itself  (i.e., excluded_ii = True).
-        # If we are looking for bonds between two different species,
-        # the indices we find for a and b will be distinct, with no overlap.
-        # However, the way the code is structured, we don't actually pass
-        # freud the indices, but rather a list of particle positions associated with each set of indices.
-        # As such, the indices that freud sees will be (0, len(a_indices)) and (0, len(b_indices)), even though
-        # they represent different actually particles. Thus, to get the right behavior we
-        # must not exclude particles with the same index, and thus exclude_ii = False.
-        if name_a == name_b:
-            exclude_ii = True
-        else:
-            exclude_ii = False
+        moved_positions, freud_box = self._freud_query_system(dmax)
+        particles = list(self.particles())
+        a_indices = [i for i, part in enumerate(particles) if part.name == name_a]
+        b_indices = [i for i, part in enumerate(particles) if part.name == name_b]
+        if not a_indices or not b_indices:
+            return
+        # freud indexes the query and point sets separately, so i == j is a
+        # self-pair only when both sets are the same particles.
+        exclude_ii = name_a == name_b
         aq = freud.locality.AABBQuery(freud_box, moved_positions[b_indices])
-
         nlist = aq.query(
             moved_positions[a_indices],
-            dict(r_min=dmin, r_max=dmax, exclude_ii=exclude_ii),
+            {"r_min": dmin, "r_max": dmax, "exclude_ii": exclude_ii},
         ).toNeighborList()
 
-        part_list = [part for part in self.particles(include_ports=False)]
         for i, j in nlist[:]:
-            self.add_bond((part_list[a_indices[i]], part_list[b_indices[j]]))
+            self.add_bond((particles[a_indices[i]], particles[b_indices[j]]))
+
+    def _freud_query_system(self, r_max):
+        """Return freud positions and box for neighbor queries out to r_max.
+
+        Non-periodic dimensions are widened so that no periodic image lies
+        within r_max and freud's r_max < L/2 requirement holds.
+        """
+        moved_positions, freud_box = self.to_freud()
+        nonperiodic = ~np.array(self.periodicity)
+        if nonperiodic.any():
+            min_lengths = np.ptp(moved_positions, axis=0) + 2 * r_max + 0.1
+            lengths = np.array(freud_box.L)
+            lengths[nonperiodic] = np.maximum(
+                lengths[nonperiodic], min_lengths[nonperiodic]
+            )
+            freud_box.L = lengths
+        return moved_positions, freud_box
 
     def remove_bond(self, particle_pair):
         """Delete a bond between a pair of Particles.
@@ -1488,7 +1497,7 @@ class Compound(object):
     def periodicity(self, periods):
         if len(list(periods)) != 3:
             raise ValueError("Periodicity must be of length 3")
-        if not all([isinstance(p, bool) for p in periods]):
+        if not all(isinstance(p, bool) for p in periods):
             raise TypeError(
                 "Periodicity values must be True/False; if you are trying to "
                 "set the dimensions, use Compound.box."
@@ -1510,14 +1519,24 @@ class Compound(object):
         if self.port_particle and box is not None:
             raise ValueError("Ports cannot have a box")
         # Make sure the box is bigger than the bounding box
-        if box is not None:
-            if np.asarray((box.lengths < self.get_boundingbox().lengths)).any():
-                logger.warning(
-                    "Compound.box.lengths < Compound.boundingbox.lengths. "
-                    "There may be particles outside of the defined "
-                    "simulation box."
-                )
+        if box is not None and self._particles_exceed_box(box):
+            logger.warning(
+                "Compound particles exceed the dimensions of Compound.box. "
+                "There may be particles outside of the defined "
+                "simulation box."
+            )
         self._box = box
+
+    def _particles_exceed_box(self, box):
+        """Return True if the compound's fractional span exceeds ``box``."""
+        xyz = self.xyz
+        if xyz.shape[0] <= 1:
+            return False
+        frac = np.linalg.solve(box.vectors.T, xyz.T).T
+        frac_span = frac.max(axis=0) - frac.min(axis=0)
+        lengths = np.asarray(box.lengths, dtype=float)
+        tol = 10.0 ** (-box.precision) + 1e-12 * lengths
+        return bool(np.any(frac_span * lengths > lengths + tol))
 
     @property
     def element(self):
@@ -1593,7 +1612,13 @@ class Compound(object):
                 )
             self.pos = np.squeeze(arrnx3)
         else:
-            for atom, coords in zip(self._particles(include_ports=False), arrnx3):
+            particles = list(self._particles(include_ports=False))
+            if len(particles) != len(arrnx3):
+                raise ValueError(
+                    f"Trying to set {len(arrnx3)} coordinates on {self}, "
+                    f"which has {len(particles)} particles."
+                )
+            for atom, coords in zip(particles, arrnx3):
                 atom.pos = coords
 
     @xyz_with_ports.setter
@@ -1613,7 +1638,13 @@ class Compound(object):
                 )
             self.pos = np.squeeze(arrnx3)
         else:
-            for atom, coords in zip(self._particles(include_ports=True), arrnx3):
+            particles = list(self._particles(include_ports=True))
+            if len(particles) != len(arrnx3):
+                raise ValueError(
+                    f"Trying to set {len(arrnx3)} coordinates on {self}, "
+                    f"which has {len(particles)} particles and port particles."
+                )
+            for atom, coords in zip(particles, arrnx3):
                 atom.pos = coords
 
     @property
@@ -1702,11 +1733,11 @@ class Compound(object):
         aq = freud.locality.AABBQuery(freud_box, moved_positions)
         aq_query = aq.query(
             query_points=moved_positions,
-            query_args=dict(r_min=0.0, r_max=minimum_distance, exclude_ii=True),
+            query_args={"r_min": 0.0, "r_max": minimum_distance, "exclude_ii": True},
         )
         nlist = aq_query.toNeighborList()
         # nlist contains each pair twice, get the set
-        pairs_set = set([tuple(sorted((i, j))) for i, j in nlist])
+        pairs_set = {tuple(sorted((i, j))) for i, j in nlist}
         all_particles = [p for p in self.particles()]
         overlapping_particles = []
         for i, j in pairs_set:
@@ -1797,50 +1828,24 @@ class Compound(object):
             Vectorized distance between the two points following minimum
             image convention
         """
-        d = np.abs(xyz0 - xyz1)
-        if self.box is not None:
-            if np.allclose(self.box.angles, 90.0):
-                d = np.where(
-                    d > 0.5 * np.array(self.box.lengths),
-                    np.array(self.box.lengths) - d,
-                    d,
-                )
-            else:
-                raise NotImplementedError(
-                    "Periodic distance calculation is not implemented "
-                    "for non-orthorhombic boxes"
-                )
-        else:
-            """
-            raise MBuildError(f'Cannot calculate minimum periodic distance. '
-                              f'No Box set for {self}')
-            """
+        if self.box is None:
             logger.warning(
                 f"No Box object set for {self}, using rectangular bounding box"
             )
             self.box = self.get_boundingbox()
-            if np.allclose(self.box.angles, 90.0):
-                d = np.where(
-                    d > 0.5 * np.array(self.box.lengths),
-                    np.array(self.box.lengths) - d,
-                    d,
-                )
-            else:
-                raise NotImplementedError(
-                    "Periodic distance calculation is not implemented "
-                    "for non-orthorhombic boxes"
-                )
-        return np.sqrt((d**2).sum(axis=-1))
+        if not np.allclose(self.box.angles, 90.0):
+            raise NotImplementedError(
+                "Periodic distance calculation is not implemented "
+                "for non-orthorhombic boxes"
+            )
+        d = minimum_image(xyz0 - xyz1, np.asarray(self.box.lengths))
+        return np.linalg.norm(d, axis=-1)
 
-    def particles_in_range(
-        self,
-        compound,
-        dmax,
-        max_particles=20,
-        particle_kdtree=None,
-        particle_array=None,
-    ):
+    def particles_in_range(self, compound, dmax, max_particles=None):
         """Find particles within a specified range of another particle.
+
+        Distances respect ``self.periodicity``. If the compound has no box,
+        its bounding box is used for the search; ``self.box`` is not modified.
 
         Parameters
         ----------
@@ -1848,36 +1853,27 @@ class Compound(object):
             Reference particle to find other particles in range of
         dmax : float
             Maximum distance from 'compound' to look for Particles
-        max_particles : int, optional, default=20
-            Maximum number of Particles to return
-        particle_kdtree : mb.PeriodicKDTree, optional
-            KD-tree for looking up nearest neighbors. If not provided, a KD-
-            tree will be generated from all Particles in self
-        particle_array : np.ndarray, shape=(n,), dtype=mb.Compound, optional
-            Array of possible particles to consider for return. If not
-            provided, this defaults to all Particles in self
+        max_particles : int, optional, default=None
+            Maximum number of Particles to return. If None, return all
+            Particles within dmax.
 
         Returns
         -------
         np.ndarray, shape=(n,), dtype=mb.Compound
-            Particles in range of compound according to user-defined limits
-
-        See Also
-        --------
-        periodic_kdtree.PerioidicKDTree : mBuild implementation of kd-trees
-        scipy.spatial.kdtree : Further details on kd-trees
+            Particles within dmax of compound, sorted by distance. Includes
+            compound itself if it is a Particle of self.
         """
-        if self.box is None:
-            self.box = self.get_boundingbox()
-        if particle_kdtree is None:
-            particle_kdtree = PeriodicKDTree.from_compound(self, leafsize=10)
-        _, idxs = particle_kdtree.query(
-            compound.pos, k=max_particles, distance_upper_bound=dmax
-        )
-        idxs = idxs[idxs != self.n_particles]
-        if particle_array is None:
-            particle_array = np.array(list(self.particles()))
-        return particle_array[idxs]
+        freud = import_("freud")
+        moved_positions, freud_box = self._freud_query_system(dmax)
+        # to_freud shifts every position by the same offset.
+        shift = np.array(self.xyz[0]) - moved_positions[0]
+        query_point = np.asarray(compound.pos, dtype=float) - shift
+        aq = freud.locality.AABBQuery(freud_box, moved_positions)
+        nlist = aq.query(query_point[np.newaxis, :], {"r_max": dmax}).toNeighborList()
+        idxs = nlist.point_indices[np.argsort(nlist.distances, kind="stable")]
+        if max_particles is not None:
+            idxs = idxs[:max_particles]
+        return np.array(list(self.particles()))[idxs]
 
     def _classify_periodic_bonds(self):
         """Bin bonds that sets that do and do not cross periodic boundaries."""
@@ -1895,7 +1891,7 @@ class Compound(object):
         self,
         show_ports=False,
         backend="py3dmol",
-        color_scheme={},
+        color_scheme=None,
         bead_size=0.3,
         periodic_bond_opacity=False,
     ):  # pragma: no cover
@@ -2025,7 +2021,7 @@ class Compound(object):
         # Make a list of bond that involved the particles of this compound.
         # This include bonds made exist between this compound and other
         # component of the system
-        new_bonds = list()
+        new_bonds = []
         for particle in particle_list:
             for neighbor in nx.neighbors(bond_graph, particle):
                 bond_order = bond_graph.edges[particle, neighbor].get("bond_order")
@@ -2036,9 +2032,7 @@ class Compound(object):
 
         # Remove all the children
         if inplace:
-            for child in children_list:
-                # Need to handle the case when child is a port
-                self.remove(child)
+            self.remove(children_list)
 
             # Re-add the particles and bonds
             self.add(particle_list)
@@ -2072,10 +2066,10 @@ class Compound(object):
         """
         if update_port_locations:
             xyz_init = self.xyz
-            self = conversion.load(filename, compound=self, coords_only=True)
+            conversion.load(filename, compound=self, coords_only=True)
             self._update_port_locations(xyz_init)
         else:
-            self = conversion.load(filename, compound=self, coords_only=True)
+            conversion.load(filename, compound=self, coords_only=True)
 
     def _update_port_locations(self, initial_coordinates):
         """Adjust port locations after particles have moved.
@@ -2536,7 +2530,7 @@ class Compound(object):
         residues=None,
         include_ports=False,
         infer_residues=False,
-        infer_residues_kwargs={},
+        infer_residues_kwargs=None,
     ):
         """Create a ParmEd Structure from a Compound.
 
@@ -2570,6 +2564,8 @@ class Compound(object):
         mbuild.conversion.to_parmed
         parmed.structure.Structure : Details on the ParmEd Structure object
         """
+        if infer_residues_kwargs is None:
+            infer_residues_kwargs = {}
         return conversion.to_parmed(
             compound=self,
             box=box,
@@ -2657,14 +2653,16 @@ class Compound(object):
 
         Parameters
         ----------
-        compound : mb.Compound.
-            The mbuild compound to be converted.
-        backend : str, optional, default="pybel"
-            Backend used to do the conversion.
+        backend : str, optional, default="rdkit"
+            Backend used to do the conversion, either "rdkit" or "pybel".
 
         Return
         ------
         smiles_string : str
+
+        See Also
+        --------
+        mbuild.conversion.to_smiles
         """
         return conversion.to_smiles(self, backend)
 
@@ -2705,39 +2703,6 @@ class Compound(object):
             ignore_box_warn=ignore_box_warn,
         )
 
-    def to_intermol(self, molecule_types=None):  # pragma: no cover
-        """Create an InterMol system from a Compound.
-
-        Parameters
-        ----------
-        molecule_types : list or tuple of subclasses of Compound
-
-        Returns
-        -------
-        intermol_system : intermol.system.System
-
-        See Also
-        --------
-        mbuild.conversion.to_intermol
-        """
-        return conversion.to_intermol(compound=self, molecule_types=molecule_types)
-
-    def get_smiles(self):
-        """Get SMILES string for compound.
-
-        Bond order is guessed with pybel and may lead to incorrect SMILES
-        strings.
-
-        Returns
-        -------
-        smiles_string: str
-        """
-        pybel_cmp = self.to_pybel()
-        pybel_cmp.OBMol.PerceiveBondOrders()
-        # we only need the smiles string
-        smiles = pybel_cmp.write().split()[0]
-        return smiles
-
     def __getitem__(self, selection):
         """Get item from Compound."""
         if isinstance(selection, int):
@@ -2776,7 +2741,7 @@ class Compound(object):
         if root_container is None:
             root_container = self
         if clone_of is None:
-            clone_of = dict()
+            clone_of = {}
 
         # If this compound has already been cloned, return that.
         if self in clone_of:
@@ -2789,27 +2754,27 @@ class Compound(object):
         # Remember that we're cloning the new one of self.
         clone_of[self] = newone
 
-        newone.name = deepcopy(self.name)
-        newone._element = deepcopy(self.element)
-        newone._pos = deepcopy(self._pos)
-        newone.port_particle = deepcopy(self.port_particle)
-        newone._box = deepcopy(self._box)
-        newone._periodicity = deepcopy(self._periodicity)
-        newone._charge = deepcopy(self._charge)
+        newone.name = self.name
+        newone._element = self._element
+        newone._pos = _copy_if_mutable(self._pos)
+        newone.port_particle = self.port_particle
+        newone._box = None if self._box is None else self._box.copy()
+        newone._periodicity = self._periodicity
+        newone._charge = self._charge
         newone._formal_charge = self._formal_charge
         newone._residue_number = self._residue_number
         newone._insertion_code = self._insertion_code
         newone._chain_id = self._chain_id
-        newone._mass = deepcopy(self._mass)
-        newone._tag = deepcopy(self._tag)
+        newone._mass = self._mass
+        newone._tag = _copy_if_mutable(self._tag)
         newone._hoomd_data = {}
         if hasattr(self, "index"):
-            newone.index = deepcopy(self.index)
+            newone.index = _copy_if_mutable(self.index)
 
         if self.children is None:
             newone.children = None
         else:
-            newone.children = list()
+            newone.children = []
         # Parent should be None initially.
         newone.parent = None
         newone.labels = OrderedDict()
@@ -2827,18 +2792,17 @@ class Compound(object):
         if self.labels:
             for label, compound in self.labels.items():
                 if not isinstance(compound, list):
-                    newone.labels[label] = compound._clone(clone_of, root_container)
-                    compound.referrers.add(clone_of[compound])
+                    cloned_compound = compound._clone(clone_of, root_container)
+                    newone.labels[label] = cloned_compound
+                    cloned_compound.referrers.add(newone)
                 else:
                     # compound is a list of compounds, so we create an empty
                     # list, and add the clones of the original list elements.
                     newone.labels[label] = []
                     for subpart in compound:
-                        newone.labels[label].append(
-                            subpart._clone(clone_of, root_container)
-                        )
-                        # Referrers must have been handled already, or the will
-                        # be handled
+                        cloned_subpart = subpart._clone(clone_of, root_container)
+                        newone.labels[label].append(cloned_subpart)
+                        cloned_subpart.referrers.add(newone)
 
         return newone
 
@@ -2931,3 +2895,15 @@ def _validate_formal_charge(value):
     if isinstance(value, bool) or int(value) != value:
         raise ValueError(f"A formal charge must be a whole number. You passed {value}.")
     return int(value)
+
+
+_IMMUTABLE_SCALARS = (str, int, float, bool)
+
+
+def _copy_if_mutable(value):
+    """Return an independent copy of value, skipping deepcopy for immutable scalars."""
+    if value is None or isinstance(value, _IMMUTABLE_SCALARS):
+        return value
+    if isinstance(value, np.ndarray):
+        return value.copy()
+    return deepcopy(value)

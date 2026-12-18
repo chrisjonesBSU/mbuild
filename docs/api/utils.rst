@@ -65,31 +65,6 @@ kabsch
 
 .. autofunction:: mbuild.utils.geometry.kabsch
 
-Dihedral Conversions
---------------------
-
-.. autosummary::
-   :nosignatures:
-
-   mbuild.utils.conversion.RB_to_OPLS
-   mbuild.utils.conversion.OPLS_to_RB
-   mbuild.utils.conversion.RB_to_CHARMM
-
-RB_to_OPLS
-~~~~~~~~~~
-
-.. autofunction:: mbuild.utils.conversion.RB_to_OPLS
-
-OPLS_to_RB
-~~~~~~~~~~
-
-.. autofunction:: mbuild.utils.conversion.OPLS_to_RB
-
-RB_to_CHARMM
-~~~~~~~~~~~~
-
-.. autofunction:: mbuild.utils.conversion.RB_to_CHARMM
-
 Exceptions
 ----------
 

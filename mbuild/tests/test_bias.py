@@ -254,13 +254,13 @@ class TestBias(BaseTest):
 
     def test_target_coordinate_outside_capture_radius_matches_fixed_weight(self):
         """Outside capture_radius the walk is identical to a fixed-weight walk."""
-        kwargs = dict(
-            termination=Termination([NumSites(15), NumAttempts(1e4)]),
-            bond_length=0.25,
-            initial_point=(0, 0, 0),
-            radius=0.22,
-            seed=14,
-        )
+        kwargs = {
+            "termination": Termination([NumSites(15), NumAttempts(1e4)]),
+            "bond_length": 0.25,
+            "initial_point": (0, 0, 0),
+            "radius": 0.22,
+            "seed": 14,
+        }
         fixed = hard_sphere_random_walk(
             bias=TargetCoordinate(target_coordinate=(3, 3, 3), weight=0.8), **kwargs
         )
@@ -326,12 +326,12 @@ class TestBias(BaseTest):
         """A ramped walk terminates inside the terminator's distance."""
         terminator = WithinCoordinate(target_coordinate=(2, 2, 2), distance=0.3)
         termination = Termination([terminator, NumAttempts(5e4)])
-        kwargs = dict(
-            bond_length=0.25,
-            initial_point=(0, 0, 0),
-            radius=0.22,
-            seed=14,
-        )
+        kwargs = {
+            "bond_length": 0.25,
+            "initial_point": (0, 0, 0),
+            "radius": 0.22,
+            "seed": 14,
+        }
         adaptive = TargetCoordinate(
             target_coordinate=(2, 2, 2),
             weight=0.2,
@@ -420,6 +420,34 @@ class TestBias(BaseTest):
         periodic = WithinCoordinate(target_coordinate=target, distance=0.3)
         periodic.state = _State()
         assert periodic.is_met(coordinates, names)
+
+    def test_target_and_avoid_type_pbc(self):
+        """Type biases count neighbors across periodic faces at their minimum image."""
+        L = 10.0
+
+        class _State:
+            pbc = np.array([True, True, True])
+            box_lengths = np.array([L, L, L], dtype=np.float32)
+            rng = np.random.default_rng(0)
+
+        coordinates = np.array([[-4.9, 0.0, 0.0]])
+        names = np.array(["A"])
+        # 0.2 nm from the A site across the +x face, and 4.9 nm from it
+        across_face = np.array([4.9, 0.0, 0.0])
+        far = np.array([0.0, 0.0, 0.0])
+        candidates = np.array([far, across_face])
+
+        target = TargetType(target_type="A", weight=1.0, r_cut=1.0)
+        target._attach_path(None, _State())
+        ranked = target(candidates=candidates, coordinates=coordinates, names=names)
+        assert np.allclose(ranked[0], across_face)
+
+        avoid = AvoidType(avoid_type="A", weight=1.0, r_cut=1.0)
+        avoid._attach_path(None, _State())
+        ranked = avoid(
+            candidates=candidates[::-1], coordinates=coordinates, names=names
+        )
+        assert np.allclose(ranked[-1], across_face)
 
     def test_target_coordinate_capture_radius_pbc(self):
         """The capture-radius ramp measures distance to the target in minimum image."""

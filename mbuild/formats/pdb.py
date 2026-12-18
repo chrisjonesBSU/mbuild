@@ -23,8 +23,38 @@ logger = logging.getLogger(__name__)
 # Residue names written as ATOM records: the standard amino acids and
 # nucleotides. Every other residue is written as HETATM records.
 STANDARD_RESIDUES = frozenset(
-    "ALA ARG ASN ASP CYS GLN GLU GLY HIS ILE LEU LYS MET PHE PRO SER THR "
-    "TRP TYR VAL A C G U I DA DC DG DT DI".split()
+    [
+        "ALA",
+        "ARG",
+        "ASN",
+        "ASP",
+        "CYS",
+        "GLN",
+        "GLU",
+        "GLY",
+        "HIS",
+        "ILE",
+        "LEU",
+        "LYS",
+        "MET",
+        "PHE",
+        "PRO",
+        "SER",
+        "THR",
+        "TRP",
+        "TYR",
+        "VAL",
+        "A",
+        "C",
+        "G",
+        "U",
+        "I",
+        "DA",
+        "DC",
+        "DG",
+        "DT",
+        "DI",
+    ]
 )
 
 
@@ -144,23 +174,15 @@ def pdb_residues(compound, residues=None, include_ports=False):
     because the atoms were not grouped into residues with ``residues`` or
     ``residue_number``. The Compound itself is not changed.
     """
-    if isinstance(residues, str):
-        residues = [residues]
-    residue_names = set(residues or ())
-
-    # chain Compound (or None) -> {residue Compound, or a default name -> particles}
-    grouped = {}
-    for particle in compound.particles(include_ports=include_ports):
-        if particle.port_particle:
-            owner, chain = "PRT", None
-        else:
-            owner = _find_residue(particle, residue_names) or "RES"
-            chain = _find_chain(particle)
-        grouped.setdefault(chain, {}).setdefault(owner, []).append(particle)
-
+    grouped = _group_particles(compound, residues, include_ports)
     written = []
     for chain_index, (chain, owners) in enumerate(grouped.items()):
         chain_id = chain.chain_id if chain is not None else ""
+        if len(chain_id) > 1:
+            raise MBuildError(
+                f"PDB chain IDs are one character, but {chain} has "
+                f"chain_id {chain_id!r}."
+            )
         numbers = _residue_numbers(list(owners), chain_id)
         for (owner, particles), number in zip(owners.items(), numbers):
             name = owner if isinstance(owner, str) else owner.name
@@ -206,7 +228,10 @@ def read_pdb(filename, compound=None, coords_only=False, infer_hierarchy=True):
     are stored in ``residue_number``, ``insertion_code`` and ``chain_id``.
 
     Elements are read from columns 77-78, and particles with no element there
-    get none; formal charges are read from columns 79-80.
+    get none; formal charges are read from columns 79-80. The box is read
+    from CRYST1, except for the placeholder cell of a = b = c = 1 Angstrom that
+    the PDB format gives structures not determined by crystallography (NMR,
+    cryo-EM): no molecule fits in it, so the Compound gets no box.
     Bonds are read from CONECT records; a bond listed two or three times is a
     double or triple bond. Bonds that are not listed, such as those within
     standard residues, are not added. Only the atoms of the first model are
@@ -215,56 +240,9 @@ def read_pdb(filename, compound=None, coords_only=False, infer_hierarchy=True):
     with open(filename) as f:
         chains, bond_orders, box = _read_records(f)
     chains = _keep_first_alt_locs(chains)
-
-    if compound is not None and coords_only:
-        atoms = [atom for chain in chains for atom in chain]
-        particles = list(compound.particles())
-        if len(atoms) != len(particles):
-            raise ValueError(
-                f"Number of atoms in {filename} ({len(atoms)}) does not "
-                f"match {compound} ({len(particles)})."
-            )
-        for particle, atom in zip(particles, atoms):
-            particle.pos = atom.position
-        return compound
-
-    if compound is None:
-        compound = mb.Compound()
-    particle_of = {}  # atom serial -> the Particle made for it
-    chain_compounds = []
-    for chain in chains:
-        if len(chains) > 1:
-            chain_compound = mb.Compound()
-            chain_compounds.append(chain_compound)
-        else:
-            chain_compound = compound
-        chain_compound.chain_id = chain[0].chain_id or None
-
-        residue_compounds = []
-        for _, residue_atoms in groupby(chain, key=attrgetter("residue_key")):
-            residue_atoms = list(residue_atoms)
-            particles = [atom.to_particle() for atom in residue_atoms]
-            for atom, particle in zip(residue_atoms, particles):
-                particle_of[atom.serial] = particle
-            if infer_hierarchy:
-                parent = residue_atoms[0].to_residue_compound()
-                residue_compounds.append(parent)
-            else:
-                parent = chain_compound
-            parent.add(particles, label=[f"{p.name}[$]" for p in particles])
-        if residue_compounds:
-            chain_compound.add(residue_compounds)
-    if chain_compounds:
-        compound.add(chain_compounds, label=["chain[$]"] * len(chain_compounds))
-
-    for (serial1, serial2), bond_order in bond_orders.items():
-        if serial1 in particle_of and serial2 in particle_of:
-            compound.add_bond(
-                (particle_of[serial1], particle_of[serial2]), bond_order=bond_order
-            )
-    if box is not None:
-        compound.box = box
-    return compound
+    return _build_compound(
+        filename, chains, bond_orders, box, compound, coords_only, infer_hierarchy
+    )
 
 
 @dataclass
@@ -315,6 +293,28 @@ class PDBResidue:
         return "ATOM  " if self.is_standard else "HETATM"
 
 
+def _group_particles(compound, residues, include_ports):
+    """Return the particles of a Compound grouped by chain and residue.
+
+    Returns {chain Compound or None: {residue: [particles]}}, where a residue
+    is the Compound given by ``_find_residue``, or the name ``RES`` for
+    particles with none and ``PRT`` for the particles of ports. Chains and
+    residues are in the order their first particle appears.
+    """
+    if isinstance(residues, str):
+        residues = [residues]
+    residue_names = set(residues or ())
+    grouped = {}
+    for particle in compound.particles(include_ports=include_ports):
+        if particle.port_particle:
+            owner, chain = "PRT", None
+        else:
+            owner = _find_residue(particle, residue_names) or "RES"
+            chain = _find_chain(particle)
+        grouped.setdefault(chain, {}).setdefault(owner, []).append(particle)
+    return grouped
+
+
 def _residue_numbers(owners, chain_id):
     """Return the residue number of each residue of one chain.
 
@@ -332,7 +332,7 @@ def _residue_numbers(owners, chain_id):
     if repeated:
         logger.warning(
             f"Residues of chain {chain_id!r} share residue numbers "
-            f"{[number for number, _ in repeated]}, so PDB readers may merge "
+            f"{[number for number, _ in repeated]}, so readers may merge "
             "them into one residue."
         )
     taken = {number for number, _ in explicit}
@@ -357,17 +357,18 @@ def _insertion_code(owner):
     return owner.insertion_code or ""
 
 
-def _unique_atom_names(particles, residue_name):
+def _unique_atom_names(particles, residue_name, max_length=4):
     """Return {particle: name}, numbering names repeated within a residue.
 
-    Names are cut to four characters. A repeated name gets a number appended
-    (``H`` -> ``H1``, ``H2``, ...), skipping names already used in the
-    residue. Raises if a numbered name would be longer than four characters.
+    Names are cut to ``max_length`` characters (no limit if None). A repeated
+    name gets a number appended (``H`` -> ``H1``, ``H2``, ...), skipping names
+    already used in the residue. Raises if a numbered name would be longer
+    than ``max_length``.
     """
     names = {}
     for particle in particles:
         name = "VS" if particle.port_particle else particle.name
-        names[particle] = name[:4]
+        names[particle] = name[:max_length]
     counts = Counter(names.values())
     taken = set(names.values())
     next_number = {}
@@ -380,7 +381,7 @@ def _unique_atom_names(particles, residue_name):
             number += 1
             if candidate not in taken:
                 break
-        if len(candidate) > 4:
+        if max_length is not None and len(candidate) > max_length:
             raise MBuildError(
                 f"Residue {residue_name!r} has too many atoms named {name!r} "
                 "to give each a unique four-character PDB atom name. Group "
@@ -444,11 +445,6 @@ def _find_chain(particle):
     """Return the nearest ancestor (or the particle) with a chain_id, or None."""
     for ancestor in (particle, *particle.ancestors()):
         if ancestor.chain_id is not None:
-            if len(ancestor.chain_id) != 1:
-                raise MBuildError(
-                    f"PDB chain IDs are one character, but {ancestor} has "
-                    f"chain_id {ancestor.chain_id!r}."
-                )
             return ancestor
     return None
 
@@ -514,7 +510,7 @@ def _kekule_bond_orders(compound):
                 bond.GetEndAtom().SetIsAromatic(True)
         mol.UpdatePropertyCache(strict=False)
         Chem.Kekulize(mol, clearAromaticFlags=True)
-    except Exception as error:
+    except (Chem.MolSanitizeException, MBuildError) as error:
         logger.warning(
             "Aromatic bonds could not be written in Kekule form and are "
             f"written as single bonds: {error}"
@@ -678,6 +674,66 @@ class _AtomRecord:
         return residue
 
 
+def _build_compound(
+    filename, chains, bond_orders, box, compound, coords_only, infer_hierarchy
+):
+    """Build a Compound from the atoms, bonds and box read from a file.
+
+    ``chains`` is a list of chains, each a list of ``_AtomRecord``, and
+    ``bond_orders`` holds the bond orders keyed by pairs of atom serials. The
+    other arguments are those of ``read_pdb``.
+    """
+    if compound is not None and coords_only:
+        atoms = [atom for chain in chains for atom in chain]
+        particles = list(compound.particles())
+        if len(atoms) != len(particles):
+            raise ValueError(
+                f"Number of atoms in {filename} ({len(atoms)}) does not "
+                f"match {compound} ({len(particles)})."
+            )
+        for particle, atom in zip(particles, atoms):
+            particle.pos = atom.position
+        return compound
+
+    if compound is None:
+        compound = mb.Compound()
+    particle_of = {}  # atom serial -> the Particle made for it
+    chain_compounds = []
+    for chain in chains:
+        if len(chains) > 1:
+            chain_compound = mb.Compound()
+            chain_compounds.append(chain_compound)
+        else:
+            chain_compound = compound
+        chain_compound.chain_id = chain[0].chain_id or None
+
+        residue_compounds = []
+        for _, residue_atoms in groupby(chain, key=attrgetter("residue_key")):
+            residue_atoms = list(residue_atoms)
+            particles = [atom.to_particle() for atom in residue_atoms]
+            for atom, particle in zip(residue_atoms, particles):
+                particle_of[atom.serial] = particle
+            if infer_hierarchy:
+                parent = residue_atoms[0].to_residue_compound()
+                residue_compounds.append(parent)
+            else:
+                parent = chain_compound
+            parent.add(particles, label=[f"{p.name}[$]" for p in particles])
+        if residue_compounds:
+            chain_compound.add(residue_compounds)
+    if chain_compounds:
+        compound.add(chain_compounds, label=["chain[$]"] * len(chain_compounds))
+
+    for (serial1, serial2), bond_order in bond_orders.items():
+        if serial1 in particle_of and serial2 in particle_of:
+            compound.add_bond(
+                (particle_of[serial1], particle_of[serial2]), bond_order=bond_order
+            )
+    if box is not None:
+        compound.box = box
+    return compound
+
+
 def _read_records(lines):
     """Read the atoms, bonds and box of a PDB file.
 
@@ -761,15 +817,28 @@ def _keep_first_alt_locs(chains):
     if skipped:
         logger.warning(
             f"Only the first alternate location was read for {len(skipped)} "
-            f"residues, e.g. {sorted(skipped)[0]}."
+            f"residues, e.g. {min(skipped)}."
         )
     return kept_chains
 
 
 def _parse_cryst1(line):
-    """Return the box of a CRYST1 record, with lengths in nm."""
+    """Return the box of a CRYST1 record, or None for the placeholder cell."""
     lengths = [float(line[6:15]), float(line[15:24]), float(line[24:33])]
     angles = [float(line[33:40]), float(line[40:47]), float(line[47:54])]
+    return _box_from_cell(lengths, angles)
+
+
+def _box_from_cell(lengths, angles):
+    """Return a Box for unit cell lengths in Angstroms and angles in degrees.
+
+    Structures not determined by crystallography (NMR, cryo-EM) are given a
+    placeholder cell of a = b = c = 1 Angstrom and 90 degree angles, which the
+    PDB format defines for them. No molecule fits in such a cell, so it is
+    read as no box (None).
+    """
+    if np.allclose(lengths, 1.0) and np.allclose(angles, 90.0):
+        return None
     return Box(lengths=np.array(lengths) / 10, angles=angles)
 
 
