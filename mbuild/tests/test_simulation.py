@@ -12,6 +12,7 @@ from mbuild.simulation import (
 )
 from mbuild.tests.base_test import BaseTest
 from mbuild.utils.io import get_fn, has_foyer, has_hoomd
+from mbuild.utils.periodic import minimum_image
 
 
 def _make_simple_compound(n=5, spacing=0.15):
@@ -1067,8 +1068,9 @@ class TestHoomdSimulation(BaseTest):
 
         def bond_lengths():
             u, v = np.asarray(list(path.bond_graph.edges())).T
-            bonds = (path.coordinates[v] - path.coordinates[u]).astype(float)
-            bonds[:, periodic] -= np.round(bonds[:, periodic] / L) * L
+            bonds = minimum_image(
+                path.coordinates[v] - path.coordinates[u], [L, L, L], pbc
+            )
             return np.linalg.norm(bonds, axis=1)
 
         raw = np.linalg.norm(np.diff(path.coordinates.astype(float), axis=0), axis=1)
