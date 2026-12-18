@@ -296,13 +296,13 @@ class Box:
 def _validate_box_vectors(box_vectors):
     """Determine if the vectors are in the convention we use.
 
-    This method will parse the provided box vectors, determine if the vectors
+    This method will parse the provided box vectors and determine if the vectors
     follow the conventions the Box class adheres to. In this case:
 
     1. It is a 3x3 matrix that can be coerced into a numpy array of floats
     2. Vectors are in a right-handed basis (determinant of matrix is +)
     3. The first vector is aligned along the [1,0,0] direction
-    4. The second vector in aligned along the xy plane
+    4. The second vector is aligned along the xy plane
     5. The third vector can align freely in the x,y, and +z direction
 
     If the vectors are not right-handed, a warning will be raised, and the
@@ -347,7 +347,7 @@ def _normalize_box(vectors):
 
     NOTE: This assumes that the matrix is in a row-major format.
 
-    NOTE: Inspiration and logic are from the Glotzer group package, Garnett;
+    NOTE: Inspiration and logic are from the Glotzer group package, Garnett,
     which is provided under a BSD 3-clause License.
     For additional information, refer to the License file provided with this
     package.

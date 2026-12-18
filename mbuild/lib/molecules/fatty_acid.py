@@ -28,7 +28,7 @@ class FattyAcid(mb.Compound):
             Linoleic acid: ``fa = FattyAcid(18, [(9, "cis"), (12, "cis")])``
 
             EPA:
-                ``fa =FattyAcid(
+                ``fa = FattyAcid(
                         20, [(5, "cis"), (8, "cis"),
                         (11, "cis"), (14, "cis"),
                         (17, "cis")]

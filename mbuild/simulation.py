@@ -51,11 +51,11 @@ class HoomdSimulation(hoomd.simulation.Simulation):
     integrate_compounds : list of mb.Compound or list of int, default None
         Compounds to integrate while all others are held fixed. Mutually
         exclusive with fixed_compounds.
-        If a list of integers are passed, particles are chosen by matching indices.
+        If a list of integers is passed, particles are chosen by matching indices.
     fixed_compounds : list of mb.Compound or list of int, default None
         Compounds held fixed while all others are integrated. Mutually
         exclusive with integrate_compounds.
-        If a list of integers are passed, particles are chosen by matching indices.
+        If a list of integers is passed, particles are chosen by matching indices.
     kick : bool, default True
         Nudge coordinates before simulating. This can be critical to remove
         flat dihedrals.

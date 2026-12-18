@@ -20,7 +20,7 @@ def random_coordinate(
     r_vectors,
 ):
     """Default next_step method for HardSphereRandomWalk.
-    This method takes in a a batch of thetas and vectors
+    This method takes in a batch of thetas and vectors
     and creates a batch of random coordinates.
 
     Parameters
@@ -35,7 +35,7 @@ def random_coordinate(
         A set of possible angles used to determine new
         coordinates relative to pos2-pos1-new angle
     r_vectors : array-like (N, 3), required
-        A set of normal vectors used perform rotations around.
+        A set of normal vectors used to perform rotations around.
     """
 
     if pos1 is None:  # pick random point in sphere.
@@ -348,7 +348,7 @@ def _angle_range(angles_sampler):
 
 
 def check_angle_range(bond_length, radius, angles_sampler):
-    """Compare the sampled angle range against the angle radius allows.
+    """Compare the sampled angle range against the angles that radius allows.
 
     Sites two bonds apart are separated by ``2 * bond_length * sin(theta / 2)``
     for a bond angle theta, and are not excluded from the overlap check. Angles

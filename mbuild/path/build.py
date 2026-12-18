@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 
 class Path:
     """Creates a path from a given set of coordinates and a bond graph.
-    This class is designed to be use in mbuild.polymer.Polymer.build_from_path().
+    This class is designed to be used in mbuild.polymer.Polymer.build_from_path().
 
     Parameters
     ----------
@@ -526,7 +526,7 @@ class Path:
             If True, HOOMD will attempt to run on the GPU if the user has
             a GPU compatible version of HOOMD installed, and a compatible
             GPU available. If one isn't found, it will revert to the CPU.
-            if False, HOOMD will run on the CPU.
+            If False, HOOMD will run on the CPU.
         """
         import mbuild.simulation
         from mbuild.utils.simulation.path_forces import (
@@ -566,7 +566,7 @@ class Path:
         Returns
         -------
         bonds : dict
-            Dictionary mapping (i, center, k) tuples to their angles in nm.
+            Dictionary mapping (i, j) bonded pairs to their bond lengths in nm.
         bonds_typesDict : dict
             Dictionary mapping sorted bead-type tuples to lists of bonds.
         """
@@ -726,7 +726,7 @@ def lamellar(
         into the same chain rather than forming separate strands.
     base_centered_face : str, default "ab"
         Use when ``lattice_centerings="base_centered"``. Can be ``"ab"``, ``"ac"``
-        or ``"bc"``, which corresponds to which face on the lattice contains the
+        or ``"bc"``, which correspond to which face on the lattice contains the
         crystal site. This Path is disconnected from the Path defined by the vertex
         sites, so two independent chains are threaded between each other.
     bead_name : str or BeadNamer, default "_A"
@@ -1270,15 +1270,14 @@ def hard_sphere_random_walk(
     termination : termination condition, required
         Termination condition for the random walk. If an integer is passed,
         will terminate after reaching that number of sites. Can also pass a tuple of
-        will terminate after reaching that number of sites. Can also pass a tuple of
-        termination conditions, or a mbuild.path.termination.Termination object.
+        termination conditions, or an mbuild.path.termination.Termination object.
     volume_constraint : mbuild.path.constraints.Constraint, optional
         Used to reject moves which are outside of the volume constraint.
         See mbuild.utils.Constraint objects.
     bias : mbuild.path.bias.Bias class,
         Causes the selected points to be biased towards some criterion.
     include_compound : mbuild.compound.Compound, default None
-        If an mBuild Compound is given, the random walk with include its coordinates
+        If an mBuild Compound is given, the random walk will include its coordinates
         when checking for overlapping sites.
     connectivity : str, default "linear"
         Will be used to connect the bond_graph of the walk post generation based on a specified method.
@@ -1597,7 +1596,7 @@ class RandomWalkState:
         from, used as the reference for the first bond angle. None when that
         site has no bonded neighbor or more than one.
     include_compound : mbuild.compound.Compound, default None
-        If an mBuild Compound is given, the random walk with include its coordinates
+        If an mBuild Compound is given, the random walk will include its coordinates
         when checking for overlapping sites.
     seed : int
         Random seed
@@ -1751,7 +1750,7 @@ class RandomWalkState:
         self.termination._clean()
 
     def check_termination(self, path, coordinates, beads):
-        """Examine and process termination if we have reached.
+        """Examine and process termination if it has been reached.
 
         This method also clears the path, state, and coordinate
         data structures from RW objects like Termination and Bias.

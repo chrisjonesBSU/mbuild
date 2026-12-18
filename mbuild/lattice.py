@@ -71,7 +71,7 @@ class Lattice:
 
     Lattice, the abstract building block of a crystal cell.
     Once defined by the user, the lattice can then be populated with
-    Compounds and replicated as many cell lengths desired in 3D space.
+    Compounds and replicated as many cell lengths as desired in 3D space.
 
     A Lattice is defined through the Bravais lattice definitions. With edge
     vectors a1, a2, a3; lattice spacing a,b,c; and lattice points at unique
@@ -225,7 +225,7 @@ class Lattice:
 
         This method checks that dimensionality is maintained, the unit
         cell is right handed, the area or volume of the unit cell
-        is positive and non-zero for 2D and 3D respectively, lattice spacing
+        is positive and non-zero for 2D and 3D respectively, lattice spacings
         are provided, basis vectors do not overlap when the unit cell is
         expanded.
 
@@ -256,7 +256,7 @@ class Lattice:
     def _validate_lattice_spacing(self, lattice_spacing):
         """Ensure that lattice spacing is provided and correct.
 
-        Ensures that the lattice spacing provided are acceptable values.
+        Ensures that the lattice spacings provided are acceptable values.
         Additional NumPy errors can also occur due to the conversion
         to a numpy array.
 
@@ -299,7 +299,7 @@ class Lattice:
         """Ensure that the angles between the lattice_vectors are correct.
 
         Ensures that the angles input has an appropriate array size and each
-        components is in an acceptable range. Additional NumPy errors can
+        component is in an acceptable range. Additional NumPy errors can
         also occur due to the conversion to a numpy array.
 
         Raises
@@ -385,7 +385,7 @@ class Lattice:
         Raises
         ------
         ValueError
-            Incorrect lattice_poins input
+            Incorrect lattice_points input
         """
         if lattice_points is None:
             lattice_points = {}
@@ -425,7 +425,7 @@ class Lattice:
         """Check for overlapping lattice.
 
         Makes sure the lattice_points do not overlap when the unit cell
-        get expanded to certain extent.
+        gets expanded to a certain extent.
 
         Raises
         ------
@@ -554,7 +554,7 @@ class Lattice:
         basis_dict. The corresponding Compound will be the full lattice
         returned to the user.
 
-        If no dictionary is passed to the user, Dummy Compounds will be used.
+        If no dictionary is passed by the user, Dummy Compounds will be used.
 
         Parameters
         ----------

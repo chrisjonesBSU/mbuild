@@ -21,10 +21,10 @@ __all__ = [
 
 
 class Pattern:
-    """A superclass for molecules spatial Patterns.
+    """A superclass for molecular spatial Patterns.
 
     Patterns refer to how molecules are arranged either in a box (volume) or 2-D
-    surface. This class could serve as a superclass for different molecules
+    surface. This class could serve as a superclass for different molecular
     patterns
 
     Attributes
@@ -130,7 +130,7 @@ class Pattern:
             The name of the port located on `backfill` to attach to the host
         scale : bool, optional, default=True
             Scale the points in the pattern to the lengths of the `host`'s
-            `boundingbox` and shift them by the hosts mins
+            `boundingbox` and shift them by the host's mins
 
         Returns
         -------
@@ -274,9 +274,9 @@ class Grid3DPattern(Pattern):
 class Triangle2DPattern(Pattern):
     """Generate a 2D triangle (n x m) of points along z = 0.
 
-    Generate a square grid of dimensions n by m, then shifts points accordingly to generate
+    Generate a square grid of dimensions n by m, then shift points accordingly to generate
     a triangular arrangement. shift='n' means shifting occurs in the x direction, where the
-    code shift every other row in the range specified by 'm', and vice versa for shift='m'.
+    code shifts every other row in the range specified by 'm', and vice versa for shift='m'.
     By default, shifting will be half the distance between neighboring points in the direction
     of shifting.
 
@@ -295,7 +295,7 @@ class Triangle2DPattern(Pattern):
     shift : str, optional, default="n"
         Allow user to choose the pattern to be shifted by "n" or "m"
     shift_by : 0 <= float <= 1, optional, default=0.5
-        Normalized distance to be shift the n or m rows, with value between 0 and 1.
+        Normalized distance by which to shift the n or m rows, with value between 0 and 1.
         The value should be the relative distance between two consecutive points defined in shift.
         shift_by value of 0 will return grid pattern.
     """

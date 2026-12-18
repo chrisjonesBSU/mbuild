@@ -6,7 +6,7 @@ import mbuild as mb
 
 
 class Ester(mb.Compound):
-    """A ester group -C(=O)O-."""
+    """An ester group -C(=O)O-."""
 
     def __init__(self):
         super().__init__()

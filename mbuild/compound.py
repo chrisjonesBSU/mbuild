@@ -100,7 +100,7 @@ class Compound:
     mass : float, optional, default=None
         The mass of the compound. If none is set, then will try to
         infer the mass from a compound's element attribute.
-        If neither `mass` or `element` are specified, then the
+        If neither `mass` nor `element` is specified, then the
         mass will be None.
     charge : float, optional, default=0.0
         Currently not used. Likely removed in next release.
@@ -129,7 +129,7 @@ class Compound:
     children : list
         Contains all children (other Compounds).
     labels : OrderedDict
-        Labels to Compound/Atom mappings. These do not necessarily need not be
+        Labels to Compound/Atom mappings. These do not necessarily need to be
         in self.children.
     parent : mb.Compound
         The parent Compound that contains this part. Can be None if this
@@ -329,7 +329,7 @@ class Compound:
 
         mbuild bond graphs accept `bond_order` arguments. If the
         `bond_order` data is present in `new_graph`, it will be used,
-        otherwise `bond_under` is set to 'unspecified'.
+        otherwise `bond_order` is set to 'unspecified'.
         """
         if new_graph.number_of_nodes() != self.n_particles:
             raise ValueError(
@@ -386,7 +386,7 @@ class Compound:
             The full hierarchy will be printed, rather than condensing
             compounds with identical topologies.
             Topologies are considered identical if they have the same name,
-            contain the number and names of children,
+            contain the same number and names of children,
             contain the same number and names of particles,
             and the same number of bonds.
         index: int, optional, default=None
@@ -637,7 +637,7 @@ class Compound:
         children compounds is returned.
 
         If the charge of a particle has not been explicitly set
-        then the particle's charge is None, and are not used when
+        then the particle's charge is None, and it is not used when
         calculating the total charge.
         """
         if self._contains_only_ports():
@@ -999,16 +999,16 @@ class Compound:
             self.reset_labels()
 
     def reset_labels(self):
-        """Reset Compound labels so that substituents and ports are renumbered, indexed from port[0] to port[N], where N-1 is the number of ports.
+        """Reset Compound labels so that substituents and ports are renumbered, indexed from port[0] to port[N], where N+1 is the number of ports.
 
         Notes
         -----
         Will renumber the labels in a given Compound. Duplicated labels are named in the format "{name}[$]", where the $ stands in for the 0-indexed
         number in the Compound hierarchy with given "name".
 
-        i.e. self.labels.keys() = ["CH2", "CH2", "CH2"] would transform into self.labels.keys() = ["CH2[0]", "CH2[1]", "CH2[2]"]
+        e.g. self.labels.keys() = ["CH2", "CH2", "CH2"] would transform into self.labels.keys() = ["CH2[0]", "CH2[1]", "CH2[2]"]
         and
-        i.e. self.labels.keys() = ["CH2[1]", "CH2[3]", "CH2[5]"] would transform into self.labels.keys() = ["CH2[0]", "CH2[1]", "CH2[2]"]
+        e.g. self.labels.keys() = ["CH2[1]", "CH2[3]", "CH2[5]"] would transform into self.labels.keys() = ["CH2[0]", "CH2[1]", "CH2[2]"]
 
         Additionally, if it doesn't exist, duplicated labels that are numbered as above with the "[$]" will also be put into a list index.
         self.labels.keys() = ["CH2", "CH2", "CH2"] would transform into self.labels.keys() = ["CH2[0]", "CH2[1]", "CH2[2]"] as shown above, but also
@@ -1247,7 +1247,7 @@ class Compound:
 
         See Also
         --------
-        bond_graph.edges_iter : Iterations over all edges in a BondGraph
+        bond_graph.edges_iter : Iterates over all edges in a BondGraph
         Compound.n_direct_bonds : Returns the number of bonds a particle contains
         """
         if graph_depth <= 0 or not isinstance(graph_depth, int):
@@ -1302,7 +1302,7 @@ class Compound:
     def n_direct_bonds(self):
         """Return the number of bonds a particle is directly involved in.
 
-        This method should only be used on on compounds at the bottom
+        This method should only be used on compounds at the bottom
         of their hierarchy (i.e. a particle).
 
         Returns
@@ -1350,8 +1350,8 @@ class Compound:
         bond_order : float, optional, default=None
             Bond order of the bond.
             Available options include "None", 1.0, 2.0,
-            3.0, 1.5 or 0.0. The previous string options include "default", "single", "double",
-            "triple", "aromatic" or "unspecified", are supported but will be deprecated.
+            3.0, 1.5 or 0.0. The previous string options ("default", "single", "double",
+            "triple", "aromatic" or "unspecified") are supported but will be deprecated.
         """
         if self.root.bond_graph is None:
             self.root.bond_graph = BondGraph()
@@ -1702,7 +1702,7 @@ class Compound:
         Notes:
         ------
         If `minimum_distance` is set larger than existing bond lengths,
-        adjust the `excluded_bond_depth` parameter to excluded directly
+        adjust the `excluded_bond_depth` parameter to exclude directly
         bonded neighbors from overlap checks.
 
         See Also:
@@ -1782,7 +1782,7 @@ class Compound:
         Notes
         -----
         Triclinic bounding boxes are supported, but only for Compounds
-        that are generated from mb.Lattice's and the resulting
+        that are generated from mb.Lattice and the resulting
         mb.Lattice.populate method
         """
         vecs = bounding_box(xyz=self.xyz)
@@ -1876,7 +1876,7 @@ class Compound:
         return np.array(list(self.particles()))[idxs]
 
     def _classify_periodic_bonds(self):
-        """Bin bonds that sets that do and do not cross periodic boundaries."""
+        """Bin bonds into sets that do and do not cross periodic boundaries."""
         box_lengths = np.array(self.box.lengths) / 2
         periodic_bonds = set()
         aperiodic_bonds = set()
@@ -1936,7 +1936,7 @@ class Compound:
         """Condense the hierarchical structure of the Compound to the level of molecules.
 
         Modify the mBuild Compound to become a Compound with 3 distinct levels in the hierarchy.
-        The top level container (self), contains molecules (i.e., connected Compounds) and the
+        The top level container (self) contains molecules (i.e., connected Compounds) and the
         third level represents Particles (i.e., Compounds with no children).
         If the system contains a Particle(s) without any connections to other Compounds, it will
         appear in the 2nd level (with the top level self as a parent).
@@ -2138,7 +2138,7 @@ class Compound:
             overlapping atoms.
         overwrite : bool, optional, default=False
             Overwrite if the filename already exists
-        residues : str of list of str
+        residues : str or list of str
             Labels of residues in the Compound. Residues are assigned by
             checking against Compound.name.
         **kwargs
@@ -2204,7 +2204,7 @@ class Compound:
 
         Parameters
         ----------
-        pos : np.ndarray, shape=3(,), dtype=float
+        pos : np.ndarray, shape=(3,), dtype=float
         """
         self.translate(pos - self.center)
 
@@ -2321,7 +2321,7 @@ class Compound:
         )
 
     def to_gmso(self, **kwargs):
-        """Create a GMSO Topology from a mBuild Compound.
+        """Create a GMSO Topology from an mBuild Compound.
 
         Parameters
         ----------
@@ -2447,7 +2447,7 @@ class Compound:
             Include all port atoms when converting to trajectory.
         chains : mb.Compound or list of mb.Compound
             Chain types to add to the topology
-        residues : str of list of str
+        residues : str or list of str
             Labels of residues in the Compound. Residues are assigned by
             checking against Compound.name.
         box : mb.Box, optional, default=self.boundingbox (with buffer)
@@ -2511,10 +2511,10 @@ class Compound:
 
         Example
         -------
-        >>> import mbuild
+        >>> import mbuild as mb
         >>> from rdkit.Chem import Draw
 
-        >>> benzene = mb.load("c1cccc1", smiles=True)
+        >>> benzene = mb.load("c1ccccc1", smiles=True)
         >>> benzene_rdkmol = benzene.to_rdkit()
         >>> img = Draw.MolToImage(benzene_rdkmol)
 
@@ -2543,7 +2543,7 @@ class Compound:
             to avoid overlapping atoms.
         title : str, optional, default=self.name
             Title/name of the ParmEd Structure
-        residues : str of list of str, optional, default=None
+        residues : str or list of str, optional, default=None
             Labels of residues in the Compound. Residues are assigned by checking
             against Compound.name.
         include_ports : boolean, optional, default=False
@@ -2617,7 +2617,7 @@ class Compound:
         box : mb.Box, def None
         title : str, optional, default=self.name
             Title/name of the ParmEd Structure
-        residues : str of list of str
+        residues : str or list of str
             Labels of residues in the Compound. Residues are assigned by
             checking against Compound.name.
         include_ports : boolean, optional, default=False
@@ -2636,7 +2636,7 @@ class Compound:
         Notes
         -----
         Most of the mb.Compound is first converted to openbabel.OBMol
-        And then pybel creates a pybel.Molecule from the OBMol
+        and then pybel creates a pybel.Molecule from the OBMol
         Bond orders are assumed to be 1
         OBMol atom indexing starts at 1, with spatial dimension Angstrom
         """
@@ -2807,7 +2807,7 @@ class Compound:
         return newone
 
     def _clone_bonds(self, clone_of=None):
-        """Clone the bond of the source compound to clone compound."""
+        """Clone the bonds of the source compound to the clone compound."""
         newone = clone_of[self]
         newone.bond_graph = BondGraph()
         for particle in self.particles():
@@ -2860,7 +2860,7 @@ class Compound:
 
         Notes
         -----
-        See mBuild.simulation for more simulation setup directly on
+        See mbuild.simulation for more simulation setup directly on
         Compound or Path objects. Minimization can also be performed
         with either HOOMDSimulation.fire or HOOMDSimulation.cap_displacement
         methods and scaled down forces.

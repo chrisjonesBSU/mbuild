@@ -396,12 +396,12 @@ def crosslink(
         Target distance from each crosslinker connection node to its
         backbone bead(s).
     backbone_degree : int, or tuple size 2 of int, default (0,4)
-        (minimum_backbone_degee, maximum_backbone_degree) to use when selecting
+        (minimum_backbone_degree, maximum_backbone_degree) to use when selecting
         from available backbones. See _filter_initial_backbones for more info.
         Values are inclusive. If only a single integer value is provided, the
         minimum_backbone_degree is assumed to be 0 and the
         maximum_backbone_degree is set from that integer. Note that the resultant
-        path will end with crosslinked sites with > than the maximum_backbone_degree,
+        path will end with crosslinked sites with more than the maximum_backbone_degree,
         since the backbone site will only be excluded once it falls outside of this
         specified range, i.e. once it forms an edge that pushes it past the maximum
         criteria.
@@ -622,7 +622,7 @@ def _filter_initial_backbones(path, backbone_name, backbone_degree):
         names filter to get indices of valid backbone sites
     backbone_degree : int or tuple or list
         Specification of site backbone degree.
-        If is an integer, this argument is used for the maximum allowed degree.
+        If it is an integer, this argument is used for the maximum allowed degree.
         The minimum value is set to 0.
         If an iterable is passed, assume the first value is the minimum
         and the second is the maximum value, inclusive.
@@ -1107,7 +1107,7 @@ def two_site_crosslink():
 def _find_neighbors(coords, box, origin_idx, r_max, r_min=0.0):
     """Return neighbor indices of `origin_idx` within [r_min, r_max].
 
-    Uses scikit cKDTree for handling MIC
+    Uses scipy cKDTree for handling MIC
 
     Parameters
     ----------

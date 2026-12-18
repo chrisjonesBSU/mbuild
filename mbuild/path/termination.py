@@ -1,4 +1,4 @@
-"""Modular and composable rules for termination an mbuild.path.hard_sphere_random_walk."""
+"""Modular and composable rules for terminating an mbuild.path.hard_sphere_random_walk."""
 
 import time
 
@@ -17,7 +17,7 @@ class Termination:
     ----------
     terminators : list, required
         A list-like object of mbuild.path.Terminator subclasses.
-        Each are checked after each step of a random walk.
+        Each is checked after each step of a random walk.
 
     Methods
     -------
@@ -112,7 +112,7 @@ class Terminator:
         self.state = state
 
     def is_met(self, coordinates, names):
-        """Implemented in sub classes of Terminator."""
+        """Implemented in subclasses of Terminator."""
         raise NotImplementedError
 
     def _walk_coordinates(self, coordinates):

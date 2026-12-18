@@ -20,7 +20,7 @@ Three ways to define the mapping:
 3. Explicit (``mapping={particle: bead_index}``).
 
 
-This process utilizes the CGSmiles python package.
+This process utilizes the CGsmiles Python package.
 If you use this feature please cite:
 
 CGsmiles: A Versatile Line Notation for Molecular Representations
@@ -89,7 +89,7 @@ def coarse_grain(
     fragments : str, optional
         A CGsmiles fragment string, e.g. ``"{#PEO=[>]COC[<]}"``; the
         same string used for backmapping. Each fragment's heavy-atom
-        graph is matched into the compound's bond graph (elements,
+        graph is matched into the compound's bond graph (elements
         and bond orders must agree; hydrogens are folded into
         each heavy atom's hydrogen count) and the compound must tile
         exactly into fragment instances. Hydrogen deficits relative to
@@ -394,7 +394,7 @@ def _fragment_dict(fragments, templates):
 def _heavy_graph(compound, particles, index_of):
     """Heavy-atom graph of the compound with hydrogens folded in.
 
-    Nodes are particle indices with ``element``, and
+    Nodes are particle indices with ``element`` and
     ``hcount`` (actual bonded hydrogens); edges carry the bond
     ``order``. Also returns a dict mapping each heavy atom to the
     indices of its bonded hydrogens.

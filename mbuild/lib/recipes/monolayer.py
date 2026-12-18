@@ -28,7 +28,7 @@ class Monolayer(mb.Compound):
         copies of `backfill` will be used to fill the remaining ports.
     pattern : mb.Pattern, optional, default=mb.Random2DPattern
         An array of planar binding locations. If not provided, the entire
-        surface will be filled with `chain`.
+        surface will be filled with `chains`.
     tile_x : int, optional, default=1
         Number of times to replicate substrate in x-direction.
     tile_y : int, optional, default=1

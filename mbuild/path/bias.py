@@ -11,7 +11,7 @@ from mbuild.path.path_utils import (
 class Bias:
     """Base class for biases applied to candidate sites in a random walk.
 
-    Sub classes measure a signal over candidate sites and rank them with `_score`.
+    Subclasses measure a signal over candidate sites and rank them with `_score`.
 
     Parameters
     ----------
@@ -68,7 +68,7 @@ class Bias:
         self._target_density = None
 
     def __call__(self, candidates, coordinates, names):
-        """Implemented in sub classes of Bias."""
+        """Implemented in subclasses of Bias."""
         raise NotImplementedError
 
 

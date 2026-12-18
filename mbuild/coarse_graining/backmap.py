@@ -4,7 +4,7 @@ The CG system can be an ``mbuild.path.Path`` or an ``mbuild.Compound``
 whose leaf particles are the beads. It is handed to CGsmiles as the
 lowest-resolution graph and resolved to molecular detail:
 
-This process utilizes the CGSmiles python package.
+This process utilizes the CGsmiles Python package.
 If you use this feature please cite:
 
 CGsmiles: A Versatile Line Notation for Molecular Representations

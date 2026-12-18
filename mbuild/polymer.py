@@ -26,7 +26,7 @@ class Polymer(Compound):
     Attributes
     ----------
     monomers : list of mbuild.Compounds
-        The compound(s) to replicate. Add to this list using the add_monomers
+        The compound(s) to replicate. Add to this list using the add_monomer
         method.
     end_groups : list of mbuild.Compounds
         The compound to cap the end of the polymer. Add to this list using the
@@ -87,7 +87,7 @@ class Polymer(Compound):
         >>> chain.add_end_groups(mb.Compound)
         >>> chain.build(n=5)
 
-        Refer to the method specific doc strings to see the correct use.
+        Refer to the method-specific docstrings to see the correct use.
     """
 
     def __init__(self, monomers=None, end_groups=None):
@@ -138,7 +138,7 @@ class Polymer(Compound):
     ):
         """Build the polymer chain to a pre-defined configuration.
 
-        See ``mbuild.path.Path`` to available polymer configurations
+        See ``mbuild.path.Path`` for available polymer configurations
         or use mbuild.path.Path.from_coordinates() to manually set
         a polymer chain configuration.
 
@@ -152,9 +152,9 @@ class Polymer(Compound):
             A string of characters where each unique character represents one
             repetition of a monomer. Characters in `sequence` are assigned to
             monomers in the order they appear in `Polymer.monomers`.
-            The characters in `sequence` are assigned to the compounds in the
+            The characters in `sequence` are assigned to the compounds
             in the order that they appear in the Polymer.monomers list.
-            For example, 'AB' where 'A'corresponds to the first compound
+            For example, 'AB' where 'A' corresponds to the first compound
             added to Polymer.monomers and 'B' to the second compound.
         add_hydrogens : bool, default True
             If True and an ``end_groups`` compound is None, then the head or tail
@@ -251,7 +251,7 @@ class Polymer(Compound):
         Polymer.end_groups.
 
         If no capping method is used, i.e., if ``add_hydrogens == False``
-        and ``Polymer.end_groups is None``, then the ports are exposed as,
+        and ``Polymer.end_groups is None``, then the ports are exposed as
         ``Polymer.head_port`` and ``Polymer.tail_port``.
 
         Parameters
@@ -262,9 +262,9 @@ class Polymer(Compound):
             A string of characters where each unique character represents one
             repetition of a monomer. Characters in `sequence` are assigned to
             monomers in the order they appear in `Polymer.monomers`.
-            The characters in `sequence` are assigned to the compounds in the
+            The characters in `sequence` are assigned to the compounds
             in the order that they appear in the Polymer.monomers list.
-            For example, 'AB' where 'A'corresponds to the first compound
+            For example, 'AB' where 'A' corresponds to the first compound
             added to Polymer.monomers and 'B' to the second compound.
         add_hydrogens : bool, default True
             If True and an ``end_groups`` compound is None, then the head or tail
@@ -286,7 +286,7 @@ class Polymer(Compound):
             Further energy minimization may be required to remove overlapping particles and relax bonds.
             See ``mbuild.simulation.HoomdSimulation.cap_displacement`` and
             ``mbuild.simulation.HoomdSimulation.fire``.
-            See ``Polyer.build_from_path`` to build a polymer chain from an ``mbuild.path.Path``.
+            See ``Polymer.build_from_path`` to build a polymer chain from an ``mbuild.path.Path``.
 
         Notes
         -----
@@ -475,7 +475,7 @@ class Polymer(Compound):
         head_tag : str, default "head"
             The string to look for in monomer.tags that decides which particle to attach as the head.
         tail_tag : str, default "tail"
-            The string to look for in monomer.tags that decides which particle to attach as the head.
+            The string to look for in monomer.tags that decides which particle to attach as the tail.
         separation : float, optional, default None, units nm
             The bond length desired at the monomer-monomer bonding site.
             (separation / 2) is used to set the length of each port.
@@ -616,7 +616,7 @@ class Polymer(Compound):
             Recommended behavior is to leave orientation set to None if you
             are using `replace=True`.
         label : str, default 'head'
-            Whether to add the end group to the 'head or 'tail' of the polymer.
+            Whether to add the end group to the 'head' or 'tail' of the polymer.
             If `duplicate=True`, `label` is ignored.
         duplicate : Bool, default True
             If True, then `compound` is duplicated and added to
@@ -685,7 +685,7 @@ class Polymer(Compound):
         Parameters
         ----------
         axis : str, default="z"
-            Axis along which to orient the polymer taken as the line connected the
+            Axis along which to orient the polymer taken as the line connecting the
             free ports of the end group. May be "x", "y", or "z".
         """
         if self.head_port is None or self.tail_port is None:

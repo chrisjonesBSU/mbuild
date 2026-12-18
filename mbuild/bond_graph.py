@@ -58,5 +58,5 @@ class BondGraph(nx.Graph):
                     nextlevel.update(self.neighbors(v))
 
     def connected_components(self):
-        """Return list of connected bond component of bondgraph."""
+        """Return list of connected bond components of bondgraph."""
         return [list(mol) for mol in nx.connected_components(self)]

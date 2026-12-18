@@ -14,7 +14,7 @@ def overwrite_nglview_default(widget):
     This method takes in a nglview.NGLWidget and changes the default hover
     behaviour of the widget to add the atom index when it is hovered over the
     atom. It also overwrites the click signal from the stage to include extra
-    information(atom index) in the text display, whenever an atom or bond is
+    information (atom index) in the text display, whenever an atom or bond is
     clicked.
 
     Parameters

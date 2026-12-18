@@ -32,7 +32,7 @@ def compound_from_json(json_file):
 
     Raises
     ------
-    ValueError: This is raised when the JSON file cannot be parsed by python's
+    ValueError: This is raised when the JSON file cannot be parsed by Python's
         json module
     MBuildError: This is raised on version incompatibility and missing JSON
         keys, when trying to convert the compound to JSON.

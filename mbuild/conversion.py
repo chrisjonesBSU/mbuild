@@ -76,7 +76,7 @@ def load(
         If True, ignore warning if no box is present. Defaults to True when
         loading from SMILES
     ``**kwargs`` : keyword arguments
-        Key word arguments passed to mdTraj, GMSO, RDKit, or pybel for loading.
+        Keyword arguments passed to MDTraj, GMSO, RDKit, or pybel for loading.
 
     Returns
     -------
@@ -368,14 +368,14 @@ def load_file(
     Parameters
     ----------
     filename : str
-        Name of the file from which to load atom and bond information from
+        Name of the file from which to load atom and bond information
     relative_to_module : str, optional, default=None
         Instead of looking in the current working directory, look for the file
         where this module is defined. This is typically used in Compound classes
         that will be instantiated from a different directory (such as the
         Compounds located in mbuild.lib)
     compound : mb.Compound, optional, default=None
-        Existing compound to load atom and bond information from. New structure
+        Existing compound to load atom and bond information into. New structure
         will be added to the existing compound as a sub compound.
     coords_only : bool, optional, default=False
         Only load the coordinates into an existing compound.
@@ -789,7 +789,7 @@ def from_pybel(
     Parameters
     ----------
     pybel_mol : pybel.Molecule
-        pybel Molecule that need to be converted.
+        pybel Molecule that needs to be converted.
     compound : mb.Compound, optional, default=None
         The host mbuild Compound.
     use_element : bool, optional, default=True
@@ -1036,7 +1036,7 @@ def save(
     Parameters
     ----------
     compound : mb.Compound
-        The mbuild Compound that to be saved.
+        The mbuild Compound to be saved.
     filename : str
         Filesystem path in which to save the trajectory. The extension or prefix
         will be parsed and control the format. Supported extensions are:
@@ -1049,7 +1049,7 @@ def save(
         box is used with 0.25nm buffers at each face to avoid overlapping atoms.
     overwrite : bool, optional, default=False
         Overwrite if the filename already exists
-    residues : str of list of str
+    residues : str or list of str
         Labels of residues in the Compound. Residues are assigned by checking
         against Compound.name.
     **kwargs : dict, optional
@@ -1156,9 +1156,9 @@ def save_in_gmso(compound, filename, box, overwrite, **kwargs):
     Parameters
     ----------
     compound : mbuild.compound.Compound, required.
-        The mBuild compound to convert to a GSMO topology.
+        The mBuild compound to convert to a GMSO topology.
     box : mbuild.box.Box, required
-        The mBuild box to be converted to a gmso box, if different that compound.box
+        The mBuild box to be converted to a gmso box, if different than compound.box
     overwrite : bool, required
         If `True` overwrite the file if it already exists.
     **kwargs
@@ -1214,13 +1214,13 @@ def pull_residues(compound, segment_level=0, include_base_level=False, bond_grap
     """Pull residues from a Compound object.
 
     Search class instance for completed compounds based on the number of
-    particles and bonds. If for example and peptide chain with three
+    particles and bonds. If for example a peptide chain with three
     individual peptides that were connected and hydrated with thirty water
     molecules, the list will contain 31 residues. However, if the water and
     the individual peptides should be labeled as individual residues, set
     ``segment_level==1`` to receive a list with 33 residues. Depending on
     the method used to assemble the peptides, this procedure may continue to
-    set ``segment_level=2`` and breakdown the peptide into functional groups.
+    set ``segment_level=2`` and break down the peptide into functional groups.
     Setting ``include_base_level==True`` will allow this procedure to
     function with coarse-grained systems, while the default behavior will
     end a search at the level before atoms are obtained.
@@ -1232,7 +1232,7 @@ def pull_residues(compound, segment_level=0, include_base_level=False, bond_grap
     segment_level : int, optional, default=0
         Level of full residue architecture to be identified
     include_base_level : bool, optional, default=False
-        Set whether a search should continue if the list of children are single particles.
+        Set whether a search should continue if the list of children is single particles.
     bond_graph: obj
         An instance of :class:`mbuild.BondGraph`.
         The top level bondgraph that contains the compound to get residues from.
@@ -1366,7 +1366,7 @@ def to_parmed(
     Parameters
     ----------
     compound : mb.Compound
-        mbuild Compound that need to be converted.
+        mbuild Compound that needs to be converted.
     box : mb.Box, optional, default=None
         Box information to be used when converting to a `Structure`. If 'None'
         and the box attribute is set, the box is used with 0.25nm buffers at
@@ -1374,7 +1374,7 @@ def to_parmed(
         with the same 0.25nm buffers.
     title : str, optional, default=compound.name
         Title/name of the ParmEd Structure
-    residues : str of list of str, optional, default=None
+    residues : str or list of str, optional, default=None
         Labels of residues in the Compound. Residues are assigned by checking
         against Compound.name.
     include_ports : boolean, optional, default=False
@@ -1526,7 +1526,7 @@ def to_trajectory(compound, include_ports=False, chains=None, residues=None, box
         Include all port atoms when converting to trajectory.
     chains : mb.Compound or list of mb.Compound
         Chain types to add to the topology
-    residues : str of list of str
+    residues : str or list of str
         Labels of residues in the Compound. Residues are assigned by checking
         against Compound.name.
     box : mb.Box, optional, default=compound.boundingbox (with buffer)
@@ -1582,7 +1582,7 @@ def _to_topology(compound, atom_list, chains=None, residues=None):
         Atoms to include in the topology
     chains : mb.Compound or list of mb.Compound
         Chain types to add to the topology
-    residues : str of list of str
+    residues : str or list of str
         Labels of residues in the Compound. Residues are assigned by checking
         against Compound.name.
 
@@ -1714,11 +1714,11 @@ def to_pybel(
     Parameters
     ----------
     compound : mb.Compound
-        The mbuild Compound that need to be converted.
+        The mbuild Compound that needs to be converted.
     box : mb.Box, optional, default=None
     title : str, optional, default=compound.name
         Title/name of the ParmEd Structure
-    residues : str of list of str
+    residues : str or list of str
         Labels of residues in the Compound. Residues are assigned by checking
         against Compound.name.
     include_ports : boolean, optional, default=False
@@ -1952,7 +1952,7 @@ def to_networkx(compound, names_only=False):
     Parameters
     ----------
     compound : mb.Compound
-        The mbuild Compound that need to be converted.
+        The mbuild Compound that needs to be converted.
     names_only : bool, optional, default=False
         Store only the names of the compounds in the graph, appended with their
         IDs, for distinction even if they have the same name. When set to False,
@@ -2014,14 +2014,14 @@ def to_gmso(
     infer_elements=False,
     **kwargs,
 ):
-    """Create a GMSO Topology from a mBuild Compound.
+    """Create a GMSO Topology from an mBuild Compound.
 
     Parameters
     ----------
     compound : mb.Compound
         The mb.Compound to be converted.
     box : mb.Box, optional, default=None
-        The mb.Box to be converted, if different that compound.box
+        The mb.Box to be converted, if different than compound.box
 
     Returns
     -------

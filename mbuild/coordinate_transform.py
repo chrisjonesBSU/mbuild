@@ -40,7 +40,7 @@ def force_overlap(
         If `from_positions` and `to_positions` are `Ports`, create a bond
         between the two anchor atoms.
     reset_labels : bool, optional, default=False
-        If True, the Compound labels will be reset, renumbered using the Compound.reset_labels methods
+        If True, the Compound labels will be reset, renumbered using the Compound.reset_labels method
     """
     from mbuild.port import Port
 
@@ -310,7 +310,7 @@ def _create_equivalence_transform(equiv):
     -------
     T : CoordinateTransform
         Transform that maps this point cloud to the other point cloud's
-        coordinates system.
+        coordinate system.
     """
     from mbuild.compound import Compound
 
@@ -527,7 +527,7 @@ def y_axis_transform(
     ----------
     compound : mb.Compound
         The compound to move.
-    new_origin : mb.Compound or like-like of size 3, default=[0, 0, 0]
+    new_origin : mb.Compound or list-like of size 3, default=[0, 0, 0]
         Where to place the new origin of the coordinate system.
     point_on_y_axis : mb.Compound or list-like of size 3, default=[0, 1, 0]
         A point on the new y-axis.

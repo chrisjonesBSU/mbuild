@@ -13,7 +13,7 @@ from mbuild.utils.jsutils import overwrite_nglview_default
 
 
 def visualize_path(path, radius=0.1, hide_periodic_bonds=False):
-    """Visualize in 3D space using py3Dmol of the Path as a Compound.
+    """Visualize the Path in 3D as a Compound using py3Dmol.
 
     Parameters
     ----------

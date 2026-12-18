@@ -8,7 +8,7 @@ from mbuild.utils.periodic import wrap
 class Constraint:
     """
     Defines a volume that acts as a constraint in mbuild.path.HardSphereRandomWalk.
-    This is the base class from which all constraints inherit from.
+    This is the base class from which all constraints inherit.
 
     Notes
     -----
@@ -242,9 +242,9 @@ class CylinderConstraint(Constraint):
     radius : float, required
         The radius of the cylinder
     height : float, required
-        The height  of the cylinder
+        The height of the cylinder
     center : array-like (1,3), default = (0, 0, 0)
-        Defines the center point of the sphere.
+        Defines the center point of the cylinder.
     periodic_height : bool, default False
         If True, then treat the bounding along the Z-axis (height)
         as periodic.
