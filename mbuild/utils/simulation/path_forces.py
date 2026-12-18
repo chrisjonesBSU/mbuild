@@ -523,9 +523,5 @@ def _mean_bond_length(path, box_lengths=None, pbc=None):
             "Use build_path_ff with explicit radius and bond_length."
         )
     u, v = np.asarray(edges).T
-    bonds = coords[v] - coords[u]
-    if box_lengths is not None and pbc is not None:
-        pbc = np.asarray(pbc, dtype=bool)
-        lengths = np.asarray(box_lengths, dtype=float)[pbc]
-        bonds[:, pbc] -= np.round(bonds[:, pbc] / lengths) * lengths
+    bonds = minimum_image(coords[v] - coords[u], box_lengths, pbc)
     return float(np.mean(np.linalg.norm(bonds, axis=1)))
