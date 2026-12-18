@@ -34,20 +34,30 @@ class TestWaterBox(BaseTest):
         temp_box = mb.Box([8.0, 1.0, 1.0])
         wb = Water3SiteBox(box=temp_box)
         assert wb.n_particles == 657
-        assert wb.box == temp_box
+        assert wb.box.lengths == temp_box.lengths
 
         temp_box = mb.Box([1.0, 8.0, 1.0])
         wb = Water3SiteBox(box=temp_box)
         assert wb.n_particles == 606
-        assert wb.box == temp_box
+        assert wb.box.lengths == temp_box.lengths
 
         temp_box = mb.Box([1.0, 1.0, 8.0])
         wb = Water3SiteBox(box=temp_box)
         assert wb.n_particles == 603
-        assert wb.box == temp_box
+        assert wb.box.lengths == temp_box.lengths
 
         wb = Water3SiteBox(box=mb.Box([2.0, 5.5, 13.2]))
         assert wb.n_particles == 13227
+
+    def test_box_origin_is_zero(self):
+        temp_box = mb.Box([1.0, 1.0, 1.0], origin=[5.0, 5.0, 5.0])
+        wb = Water3SiteBox(box=temp_box)
+        assert wb.box.origin == (0.0, 0.0, 0.0)
+        assert wb.box.lengths == temp_box.lengths
+        assert temp_box.origin == (5.0, 5.0, 5.0)
+        # The prototype configuration has a few atoms just below 0.
+        assert np.all(wb.xyz > -0.1)
+        assert np.all(wb.xyz < 1.0)
 
     def test_mask(self, ethane):
         grid_pattern = mb.Grid3DPattern(6, 6, 4)

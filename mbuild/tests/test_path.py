@@ -883,6 +883,14 @@ class TestRandomWalk(BaseTest):
         aperiodic = CylinderConstraint(radius=1, height=2, center=(0, 0, 1))
         assert np.allclose(aperiodic.wrap(points), points)
 
+    def test_constraint_origin(self):
+        cuboid = CuboidConstraint(Lx=2, Ly=4, Lz=6, center=(1, 1, 1))
+        sphere = SphereConstraint(center=(1, 1, 1), radius=2)
+        cylinder = CylinderConstraint(radius=1, height=4, center=(0, 0, 1))
+        assert np.allclose(cuboid.origin, [0, -1, -2])
+        assert np.allclose(sphere.origin, [-1, -1, -1])
+        assert np.allclose(cylinder.origin, [-1, -1, -1])
+
     def test_walk_inside_periodic_cylinder(self):
         path = Path()
         cylinder = CylinderConstraint(radius=1.5, height=2, periodic_height=True)

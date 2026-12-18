@@ -44,9 +44,10 @@ class HoomdSimulation(hoomd.simulation.Simulation):
         Padding (nm) added around the compound when a bounding box is generated.
         Used only when neither box nor compound.box is set.
     box : mb.Box or sequence of float or None, default None
-        Explicit orthorhombic box as [Lx, Ly, Lz] (or an mb.Box). Overrides
-        compound.box and the bounding-box fallback. Pass a constraint's
-        box_lengths so a packed Path keeps one fixed periodic cell across
+        Explicit orthorhombic box, as an mb.Box or as lengths [Lx, Ly, Lz]
+        with its origin at (0, 0, 0). Overrides compound.box and the
+        bounding-box fallback. Pass an mb.Box with a constraint's box_lengths
+        and origin so a packed Path keeps one fixed periodic cell across
         repeated MC/MD rounds.
     integrate_compounds : list of mb.Compound or list of int, default None
         Compounds to integrate while all others are held fixed. Mutually
@@ -65,6 +66,14 @@ class HoomdSimulation(hoomd.simulation.Simulation):
         its types to the others, assuming same-named molecules have the same
         atoms in the same order. Name molecules accordingly before setting it,
         e.g. chains of different length need different names.
+
+    Notes
+    -----
+    Positions are passed to HOOMD relative to the center of compound.box,
+    the box the simulation runs in, and wrapped into it with image flags.
+    Positions written back after a run are unwrapped with those flags, so
+    each particle keeps the periodic image it started in and molecules are
+    not split across box faces.
     """
 
     def __init__(
@@ -128,13 +137,10 @@ class HoomdSimulation(hoomd.simulation.Simulation):
         self.box = box
         self.speedup_by_moltag = speedup_by_moltag
         self.energies = []
-        box_has_origin = self._resolve_compound_box()
+        self._resolve_compound_box()
         box_lengths = np.asarray(self.compound.box.lengths, dtype=float)
-
-        self.compound.xyz, self._centered, self._origin = _normalize_to_box_convention(
-            self.compound.xyz, box_lengths, has_origin=box_has_origin
-        )
-        self._frame_offset = self._frame_offset_for(box_lengths)
+        # Translation from the compound's frame to HOOMD's box-centered frame.
+        self._frame_offset = np.asarray(self.compound.box.center, dtype=float)
         self._get_integrate_group()
 
         # The cached snapshot supplies topology and forces only; its particle
@@ -288,17 +294,12 @@ class HoomdSimulation(hoomd.simulation.Simulation):
 
         self.run(n_steps)
         self.operations.updaters.remove(box_resizer)
-        # HOOMD resizes about the origin, so the offset must be re-derived.
-        self._frame_offset = self._frame_offset_for(np.asarray(self.state.box.L))
         self._store_current_energies()
         self.operations.integrator = None
+        # The resized box keeps compound.box's origin, which moves its center.
+        self._frame_offset = np.asarray(self._box_from_state().center, dtype=float)
         self._update_positions()
         self._update_snapshot()
-        # A resized bounding box still has no origin, so keep it marked.
-        if "bbox_lengths" in self.compound._hoomd_data:
-            self.compound._hoomd_data["bbox_lengths"] = np.asarray(
-                self.compound.box.lengths, dtype=float
-            )
 
     def cap_displacement(
         self,
@@ -465,11 +466,14 @@ class HoomdSimulation(hoomd.simulation.Simulation):
         """
         _recover(self._original_system, self.original_coords)
         self.compound.xyz = self.original_coords
+        L = np.asarray(self.state.box.L, dtype=float)
+        positions, images = _wrap_with_images(
+            self.original_coords - self._frame_offset, L
+        )
         with self.state.cpu_local_snapshot as snap:
             particles = snap.particles.rtag[:]
-            snap.particles.position[particles] = (
-                self.original_coords - self._frame_offset
-            )
+            snap.particles.position[particles] = positions
+            snap.particles.image[particles] = images
         self._update_snapshot()
         if self.energies:
             self.energies.pop()
@@ -492,40 +496,21 @@ class HoomdSimulation(hoomd.simulation.Simulation):
         }
 
     def _resolve_compound_box(self):
-        """Settle self.compound.box from the explicit box, or a bounding box.
-
-        Returns False when the box was made from the bounding box, which has
-        lengths but no origin to place the coordinates against. That box is
-        stored on the compound, so its lengths are remembered and a later
-        simulation of the same compound treats it the same way.
-        """
-        sim_data = self.compound._hoomd_data
+        """Set compound.box to the explicit box, or to a padded bounding box if unset."""
         if self.box is not None:
-            # Explicit box (e.g. a constraint's orthorhombic box_lengths) wins,
-            # so the periodic cell is stable across repeated MC/MD rounds.
             self.compound.box = (
                 self.box if isinstance(self.box, Box) else Box(lengths=list(self.box))
             )
         elif not self.compound.box:
             self.compound.box = self.compound.get_boundingbox(pad_box=self.box_buffer)
-            sim_data["bbox_lengths"] = np.asarray(
-                self.compound.box.lengths, dtype=float
-            )
-            return False
-        else:
-            bbox_lengths = sim_data.get("bbox_lengths")
-            if bbox_lengths is not None and np.allclose(
-                self.compound.box.lengths, bbox_lengths
-            ):
-                return False
-        # Any other box is a periodic cell with an origin.
-        sim_data.pop("bbox_lengths", None)
-        return True
 
-    def _frame_offset_for(self, box_lengths):
-        """Translation from HOOMD's frame back to the compound's, for a box."""
-        return self._origin + np.where(
-            self._centered, 0.0, np.asarray(box_lengths, dtype=float) / 2.0
+    def _box_from_state(self):
+        """Return the HOOMD state's box as an mb.Box with compound.box's origin."""
+        box = self.state.box
+        return Box.from_lengths_tilt_factors(
+            lengths=(box.Lx, box.Ly, box.Lz),
+            tilt_factors=(box.xy, box.xz, box.yz),
+            origin=self.compound.box.origin,
         )
 
     def _to_hoomd_snap_forces(self):
@@ -579,8 +564,6 @@ class HoomdSimulation(hoomd.simulation.Simulation):
             snap, _ = gmso.external.to_gsd_snapshot(top=top, shift_coords=False)
             forces = uff_forces(top, snap, order_map, r_cut=self.r_cut)
 
-        # gmso is told not to shift, so apply the translation into HOOMD's
-        # frame here, where the offset is known rather than inferred.
         _set_snapshot_positions(
             snap, np.asarray(snap.particles.position) - self._frame_offset
         )
@@ -720,21 +703,17 @@ class HoomdSimulation(hoomd.simulation.Simulation):
 
     def _update_snapshot(self):
         """Update the last snapshot and the compound's box stored in memory."""
-        snapshot = self.state.get_snapshot()
-        self.compound._add_sim_data(state=snapshot)
-        Lx, Ly, Lz, xy, xz, yz = snapshot.configuration.box
-        self.compound.box = Box.from_lengths_tilt_factors(
-            lengths=(Lx, Ly, Lz), tilt_factors=(xy, xz, yz)
-        )
+        self.compound._add_sim_data(state=self.state.get_snapshot())
+        self.compound.box = self._box_from_state()
 
     def _update_positions(self):
         """Update compound positions from snapshot and sync back to Path if needed."""
+        L = np.asarray(self.state.box.L, dtype=float)
         with self.state.cpu_local_snapshot as snap:
             particles = snap.particles.rtag[:]
-            pos = snap.particles.position[particles]
-            # Undo the box-centering translation applied when building the
-            # snapshot so coordinates return to the compound's original frame.
-            self.compound.xyz = np.copy(pos) + self._frame_offset
+            pos = np.asarray(snap.particles.position[particles], dtype=float)
+            images = np.asarray(snap.particles.image[particles])
+        self.compound.xyz = pos + images * L + self._frame_offset
         _sync_back(self.compound, self._is_path, self._original_system)
 
     def _store_current_energies(self):
@@ -1284,20 +1263,38 @@ def _topology_key(compound):
 
 
 def _set_snapshot_positions(snap, positions):
-    """Write positions into a snapshot, wrapped into the half-open box [-L/2, L/2).
+    """Write positions into a snapshot, wrapped into [-L/2, L/2) with image flags.
 
     HOOMD rejects a particle on or past a face, e.g. one nudged there by _kick
-    against a tight box. Image flags are reset since the positions no longer
-    follow the previous run.
+    against a tight box.
     """
     L = np.asarray(snap.configuration.box[:3], dtype=float)
-    pos = wrap(np.asarray(positions, dtype=np.float32), L, mins=-L / 2.0)
+    pos, images = _wrap_with_images(positions, L)
     if isinstance(snap.particles.position, np.ndarray):
         snap.particles.position[:] = pos
     else:
         snap.particles.position = pos
     if isinstance(snap.particles.image, np.ndarray):
-        snap.particles.image[:] = 0
+        snap.particles.image[:] = images
+    else:
+        snap.particles.image = images
+
+
+def _wrap_with_images(positions, L):
+    """Wrap box-centered positions into [-L/2, L/2) and return their image flags.
+
+    Returns float32 positions and int32 images such that the input equals
+    ``positions + images * L``, up to float32 rounding.
+    """
+    unwrapped = np.asarray(positions, dtype=float)
+    # Wrapped in float32 so no point lands on +L/2 after rounding.
+    wrapped = wrap(unwrapped.astype(np.float32), L, mins=-L / 2.0)
+    images = np.zeros(unwrapped.shape, dtype=np.int32)
+    periodic = L > 0
+    images[:, periodic] = np.rint(
+        (unwrapped[:, periodic] - wrapped[:, periodic]) / L[periodic]
+    )
+    return wrapped, images
 
 
 def _kT_variant(kT, t_start, n_steps):
@@ -1310,56 +1307,6 @@ def _kT_variant(kT, t_start, n_steps):
         )
     ramp = hoomd.variant.Ramp(A=kT[0], B=kT[1], t_start=t_start, t_ramp=int(n_steps))
     return ramp, kT[0]
-
-
-def _normalize_to_box_convention(xyz, box_lengths, has_origin=True):
-    """Wrap coordinates into whichever box convention the compound already uses.
-
-    Coordinates are written either centered on the origin, spanning
-    ``[-L/2, L/2)``, or from a corner, spanning ``[0, L)``. ``gmso``'s
-    ``coord_shift`` translates a system by ``L/2`` if any single coordinate
-    falls outside the centered range, so it must be handed coordinates that
-    satisfy one convention exactly.
-
-    Parameters
-    ----------
-    xyz : np.ndarray, shape (N, 3)
-        Compound coordinates.
-    box_lengths : array-like, shape (3,)
-        Box edge lengths.
-    has_origin : bool, default True
-        False when the box only carries lengths (e.g. a bounding box), so
-        no convention applies and every axis is shifted rather than wrapped.
-
-    Returns
-    -------
-    xyz : np.ndarray, shape (N, 3)
-        Coordinates wrapped into the compound's own convention.
-    centered : np.ndarray of bool, shape (3,)
-        True on axes written about the origin, False on axes written from 0.
-    origin : np.ndarray, shape (3,)
-        Rigid shift into HOOMD's centered frame on axes that follow neither
-        convention, zero elsewhere.
-    """
-    xyz = np.array(xyz, dtype=float, copy=True)
-    L = np.asarray(box_lengths, dtype=float)
-    outside_centered = ((xyz < -L / 2.0) | (xyz >= L / 2.0)).sum(axis=0)
-    outside_corner = ((xyz < 0.0) | (xyz >= L)).sum(axis=0)
-    centered = outside_centered <= outside_corner
-    # Coordinates mostly outside both ranges (e.g. a molecule away from the
-    # origin) follow neither convention. Wrapping them atom by atom would
-    # move and split molecules, so center them rigidly instead.
-    unplaced = np.minimum(outside_centered, outside_corner) > len(xyz) / 2.0
-    if not has_origin:
-        unplaced[:] = True
-    origin = np.where(unplaced, (xyz.max(axis=0) + xyz.min(axis=0)) / 2.0, 0.0)
-    centered = centered | unplaced
-    mins = np.where(centered, -L / 2.0, 0.0)
-    # A span wider than the box has no valid periodic image.
-    span = xyz.max(axis=0) - xyz.min(axis=0)
-    wrappable = (L > 0) & (span <= L) & ~unplaced
-    xyz = wrap(xyz, L, mins=mins, pbc=wrappable)
-    return xyz, centered, origin
 
 
 def _sync_back(compound, is_path, original):

@@ -39,7 +39,8 @@ class Water3SiteBox(Compound):
     Parameters
     ----------
     box : mb.Box
-        The desired box to fill with water
+        The desired box to fill with water. Water is placed in [0, L), so the
+        resulting Compound's box has origin (0, 0, 0) regardless of box.origin.
     edge : float or list of floats, default=0.1 (nm)
         Specifies the gutter around the system to avoid overlaps at boundaries
     model : mb.Compound, optional, default=None
@@ -214,4 +215,6 @@ class Water3SiteBox(Compound):
 
         # add to the Compound and set box size
         self.add(water_system_list)
+        box = box.copy()
+        box.origin = (0.0, 0.0, 0.0)
         self.box = box

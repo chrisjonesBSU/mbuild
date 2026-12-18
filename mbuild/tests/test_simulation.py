@@ -736,7 +736,7 @@ class TestHoomdSimulation(BaseTest):
 
     @pytest.mark.skipif(not has_hoomd, reason="hoomd is not installed")
     def test_positions_returned_in_original_frame(self):
-        """Regression: sync-back must undo HOOMD's box-centering translation."""
+        """Fixed particles keep their absolute coordinates after a run."""
         methane = mb.load("C", smiles=True)
         box = mb.fill_box(compound=[methane], n_compounds=[5], box=[3, 3, 3])
         frozen_indices = list(range(box.n_particles - 1))
@@ -750,7 +750,6 @@ class TestHoomdSimulation(BaseTest):
         frozen_before = np.copy(sim.compound.xyz[frozen_indices])
         sim.nvt(n_steps=100, kT=2, dt=1e-4, tau=1e-2)
         frozen_after = sim.compound.xyz[frozen_indices]
-        # The fixed particles do not move, so their absolute coordinates must be
         assert np.allclose(frozen_before, frozen_after, atol=1e-6)
 
     @pytest.mark.skipif(not has_hoomd, reason="hoomd is not installed")
@@ -775,46 +774,25 @@ class TestHoomdSimulation(BaseTest):
         assert np.all(bbox_lengths <= np.asarray(target.L))
 
     @pytest.mark.skipif(not has_hoomd, reason="hoomd is not installed")
-    def test_box_update_no_half_box_shift(self):
-        """Resizing must adjust the frame offset by dL/2, not leave it stale."""
-        methane = mb.load("C", smiles=True)
-        methane.name = "Methane"
-        box = mb.fill_box(compound=[methane], n_compounds=[8], box=[3, 3, 3])
-        sim = HoomdSimulation(system=box, r_cut=1.0, box_buffer=2, run_on_gpu=False)
-
-        sim.box_update(
-            n_steps=3000,
-            kT=1.0,
-            dt=1e-4,
-            tau=1e-2,
-            target_box=hoomd.Box(5, 5, 5),
-            update_period=50,
-        )
-
-        L_final = np.asarray(sim.state.box.L)
-        xyz = sim.compound.xyz
-        # Box corner is at the origin: all coords lie within [0, L_final].
-        # A stale offset would shift these by ~dL/2 (1 nm here) and go negative.
-        assert np.all(xyz >= -1e-4)
-        assert np.all(xyz <= L_final + 1e-4)
-        assert np.allclose(sim._frame_offset, L_final / 2, atol=1e-4)
-
-    @pytest.mark.skipif(not has_hoomd, reason="hoomd is not installed")
     @pytest.mark.parametrize(("start_L", "target_L"), [(3.0, 5.0), (5.0, 3.5)])
-    def test_box_update_centered_system_stays_centered(self, start_L, target_L):
-        """A centered compound keeps its frame through a resize, either way."""
+    @pytest.mark.parametrize("centered", [True, False])
+    def test_box_update_keeps_origin(self, start_L, target_L, centered):
+        """A resize keeps compound.box's origin, and particles stay inside the new box."""
         methane = mb.load("C", smiles=True)
         methane.name = "Methane"
-        # Keep the cluster off the faces so normalization has nothing to wrap.
         box = mb.fill_box(compound=[methane], n_compounds=[8], box=[2, 2, 2])
-        box.xyz = box.xyz - box.xyz.mean(axis=0)  # centered convention
-        box.box = mb.Box(lengths=[start_L] * 3)
-
+        if centered:
+            box.xyz = box.xyz - box.xyz.mean(axis=0)
+            origin = [-start_L / 2] * 3
+        else:
+            origin = [0.0, 0.0, 0.0]
         sim = HoomdSimulation(
-            system=box, box=[start_L] * 3, r_cut=1.0, run_on_gpu=False, kick=False
+            system=box,
+            box=mb.Box(lengths=[start_L] * 3, origin=origin),
+            r_cut=1.0,
+            run_on_gpu=False,
+            kick=False,
         )
-        assert np.allclose(sim._frame_offset, 0.0)
-        com_before = sim.compound.xyz.mean(axis=0)
 
         sim.box_update(
             n_steps=3000,
@@ -826,36 +804,36 @@ class TestHoomdSimulation(BaseTest):
         )
 
         L_final = np.asarray(sim.state.box.L)
+        assert np.allclose(sim.compound.box.origin, origin)
+        assert np.allclose(sim.compound.box.lengths, L_final, atol=1e-4)
+        assert np.allclose(sim._frame_offset, np.asarray(origin) + L_final / 2)
         xyz = sim.compound.xyz
-        assert np.allclose(sim._frame_offset, 0.0)
-        assert np.allclose(xyz.mean(axis=0), com_before, atol=1e-2)
-        assert np.all(xyz >= -L_final / 2 - 1e-4)
-        assert np.all(xyz <= L_final / 2 + 1e-4)
+        assert np.all(xyz >= np.asarray(origin) - 1e-4)
+        assert np.all(xyz <= np.asarray(origin) + L_final + 1e-4)
 
     @pytest.mark.skipif(not has_hoomd, reason="hoomd is not installed")
-    def test_box_update_corner_system_shrinks_without_shift(self):
-        """The corner convention survives a shrink as well as a growth."""
-        methane = mb.load("C", smiles=True)
-        methane.name = "Methane"
-        box = mb.fill_box(compound=[methane], n_compounds=[8], box=[5, 5, 5])
-        sim = HoomdSimulation(system=box, r_cut=1.0, box_buffer=2, run_on_gpu=False)
-        assert np.allclose(sim._frame_offset, 2.5, atol=1e-4)
-
-        # 3.5 nm still clears HOOMD's minimum image distance for this r_cut.
-        sim.box_update(
-            n_steps=3000,
-            kT=1.0,
-            dt=1e-4,
-            tau=1e-2,
-            target_box=hoomd.Box(3.5, 3.5, 3.5),
-            update_period=50,
+    def test_molecule_across_face_not_split(self):
+        """A molecule straddling a box face comes back whole, in its starting image."""
+        octane = mb.load("CCCCCCCC", smiles=True)
+        octane.translate_to([0.0, 1.5, 1.5])
+        start = octane.xyz.copy()
+        sim = HoomdSimulation(
+            system=octane, box=[3, 3, 3], kick=False, run_on_gpu=False
         )
+        sim.nvt(n_steps=0, kT=1.0, dt=1e-4, tau=1e-2)
+        assert np.allclose(octane.xyz, start, atol=1e-4)
 
-        L_final = np.asarray(sim.state.box.L)
-        xyz = sim.compound.xyz
-        assert np.allclose(sim._frame_offset, L_final / 2, atol=1e-4)
-        assert np.all(xyz >= -1e-4)
-        assert np.all(xyz <= L_final + 1e-4)
+    @pytest.mark.skipif(not has_hoomd, reason="hoomd is not installed")
+    def test_box_origin_sets_frame(self):
+        """Positions are placed by box.center, so an offset box gives the same result."""
+        octane = mb.load("CCCCCCCC", smiles=True)
+        octane.translate_to([11.0, 11.0, 11.0])
+        start = octane.xyz.copy()
+        box = mb.Box(lengths=[3, 3, 3], origin=[9.5, 9.5, 9.5])
+        sim = HoomdSimulation(system=octane, box=box, kick=False, run_on_gpu=False)
+        assert np.allclose(sim._frame_offset, [11.0, 11.0, 11.0])
+        sim.nvt(n_steps=0, kT=1.0, dt=1e-4, tau=1e-2)
+        assert np.allclose(octane.xyz, start, atol=1e-4)
 
     @pytest.mark.skipif(not has_hoomd, reason="hoomd is not installed")
     def test_resized_snapshot_not_reused_for_explicit_box(self):
@@ -883,26 +861,6 @@ class TestHoomdSimulation(BaseTest):
         # Reusing the resized snapshot would shift every atom by ~(5 - 3.5) / 2.
         sim.nvt(n_steps=0, kT=1.0, dt=1e-4, tau=1e-2)
         assert np.allclose(box.xyz, xyz, atol=1e-4)
-
-    @pytest.mark.skipif(not has_hoomd, reason="hoomd is not installed")
-    def test_rebuild_keeps_bounding_box_unplaced(self):
-        """Regression: a bounding box stored by one sim must not split a molecule in the next."""
-        chain = mb.load("C" * 20, smiles=True)
-        sim = HoomdSimulation(chain, r_cut=1.0, kick=False, run_on_gpu=False)
-        sim.nvt(n_steps=0, kT=1.0, dt=1e-4, tau=1e-2)
-        # Straddle the x face of a [0, L) layout, mostly inside it. Without the
-        # bounding-box marker this is read as a corner layout and wrapped atom
-        # by atom, stretching bonds across the box.
-        Lx = chain.box.lengths[0]
-        chain.translate_to((Lx - 0.75, 0.0, 0.0))
-        com = chain.xyz.mean(axis=0)
-
-        # A different r_cut rebuilds the snapshot rather than reusing it.
-        sim = HoomdSimulation(chain, r_cut=0.9, kick=False, run_on_gpu=False)
-        sim.nvt(n_steps=0, kT=1.0, dt=1e-4, tau=1e-2)
-        max_bond = max(np.linalg.norm(a.pos - b.pos) for a, b in chain.bonds())
-        assert max_bond < 0.2
-        assert np.allclose(chain.xyz.mean(axis=0), com, atol=1e-3)
 
     @pytest.mark.skipif(not has_hoomd, reason="hoomd is not installed")
     def test_recover_undoes_only_the_last_run(self):
@@ -1079,6 +1037,40 @@ class TestHoomdSimulation(BaseTest):
         path.relax(bead_radius=0.22, bond_length=0.25, steps=2000, box=box)
         assert bond_lengths().max() < 0.3
         assert np.all(np.abs(path.coordinates[:, periodic]) <= L / 2 + 1e-4)
+
+    @pytest.mark.skipif(not has_hoomd, reason="hoomd is not installed")
+    @pytest.mark.parametrize(
+        "constraint",
+        [
+            ("sphere", {"center": (0, 0, 0), "radius": 20}),
+            ("cuboid", {"Lx": 40, "Ly": 40, "Lz": 40, "pbc": (True, False, False)}),
+            ("cuboid", {"Lx": 40, "Ly": 40, "Lz": 40, "center": (25, 25, 25)}),
+        ],
+    )
+    def test_relax_path_off_center(self, constraint):
+        """A path away from the box center is not split by the relax box."""
+        import networkx as nx
+
+        from mbuild.path.build import Path
+        from mbuild.path.constraints import CuboidConstraint, SphereConstraint
+
+        kind, kwargs = constraint
+        box = (
+            SphereConstraint(**kwargs)
+            if kind == "sphere"
+            else CuboidConstraint(**kwargs)
+        )
+        n = 40
+        steps = np.arange(n)[:, None] * np.array([0.15, 0.45, 0.0])
+        start = np.asarray(kwargs.get("center", (0, 0, 0))) + [-2.0, -3.0, 0.0]
+        path = Path(
+            coordinates=start + steps, bond_graph=nx.path_graph(n), bead_name="A"
+        )
+        path.relax(bead_radius=0.25, bond_length=0.5, steps=200, box=box)
+        coords = path.coordinates
+        assert np.linalg.norm(np.diff(coords, axis=0), axis=1).max() < 0.6
+        assert np.all(coords >= box.mins - 1e-4)
+        assert np.all(coords <= box.maxs + 1e-4)
 
     @pytest.mark.skipif(not has_hoomd, reason="hoomd is not installed")
     def test_relax_path_rejects_infinite_periodic_box(self):

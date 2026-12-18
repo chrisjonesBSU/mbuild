@@ -34,7 +34,7 @@ from mbuild.path.points import (
 )
 from mbuild.path.termination import NumSites, Termination, Terminator
 from mbuild.utils.io import import_
-from mbuild.utils.periodic import minimum_image, nearest_image
+from mbuild.utils.periodic import minimum_image, nearest_image, wrap
 
 logger = logging.getLogger(__name__)
 
@@ -551,7 +551,8 @@ class Path:
             The volume the path was built in. Pass the walk's volume constraint
             so bonds that cross a periodic face are measured at their minimum
             image. An ``mb.Box`` or three lengths is treated as periodic on
-            every axis. Non-periodic axes are padded so beads do not interact
+            every axis; three lengths give a box with its origin at
+            (0, 0, 0). Non-periodic axes are padded so beads do not interact
             across them. If None, the path is relaxed in a non-periodic box
             around its coordinates.
         """
@@ -572,7 +573,8 @@ class Path:
         if isinstance(bond_length, (int, float)):
             bond_eff = bond_length
         else:
-            bond_eff = _mean_bond_length(self, box_lengths=sim_box, pbc=pbc)
+            box_lengths = sim_box.lengths if sim_box is not None else None
+            bond_eff = _mean_bond_length(self, box_lengths=box_lengths, pbc=pbc)
         forcefield = PathForcefield(
             radius=bead_radius,
             bond_length=bond_length,
@@ -588,6 +590,10 @@ class Path:
         )
         sim.cap_displacement(n_steps=500, dt=1, max_displacement=0.01 * bond_eff)
         sim.fire(n_steps=steps)
+        if sim_box is not None:
+            self.coordinates = wrap(
+                self.coordinates, sim_box.lengths, mins=sim_box.origin, pbc=pbc
+            )
 
     def print_bond_lengths(self, box=None):
         """Compute and return info about path bonds.
@@ -1580,33 +1586,37 @@ def hard_sphere_random_walk(
 
 
 def _relax_box(box, coordinates, pad):
-    """Return the orthorhombic box lengths and periodic axes used to relax a path.
+    """Return the orthorhombic mb.Box and periodic axes used to relax a path.
 
-    Periodic axes keep the volume's length. Non-periodic axes span the path's
-    coordinates plus ``pad`` on each side, since HOOMD boxes are periodic on
-    every axis.
+    Periodic axes keep the volume's length and lower corner. Non-periodic axes
+    span the path's coordinates plus ``pad`` on each side, since HOOMD boxes
+    are periodic on every axis.
     """
     if isinstance(box, CuboidConstraint):
-        lengths, pbc = box.box_lengths, box.pbc
+        lengths, mins, pbc = box.box_lengths, box.origin, box.pbc
     elif isinstance(box, CylinderConstraint):
-        lengths, pbc = box.box_lengths, [False, False, box.periodic_height]
+        lengths, mins = box.box_lengths, box.origin
+        pbc = [False, False, box.periodic_height]
     elif isinstance(box, SphereConstraint):
-        lengths, pbc = box.box_lengths, [False, False, False]
+        lengths, mins, pbc = box.box_lengths, box.origin, [False, False, False]
     elif isinstance(box, Box):
         if not np.allclose(box.angles, 90.0):
             raise ValueError("Path.relax only supports orthorhombic boxes.")
-        lengths, pbc = box.lengths, [True, True, True]
+        lengths, mins, pbc = box.lengths, box.origin, [True, True, True]
     else:
-        lengths, pbc = box, [True, True, True]
+        lengths, mins, pbc = box, (0.0, 0.0, 0.0), [True, True, True]
     lengths = np.array(lengths, dtype=float)
+    mins = np.array(mins, dtype=float)
     pbc = np.asarray(pbc, dtype=bool)
     if lengths.shape != (3,):
         raise ValueError(f"box must have three lengths, got {lengths}.")
     if np.any(~np.isfinite(lengths[pbc])):
         raise ValueError("Periodic axes of box must have finite lengths.")
-    span = np.ptp(coordinates, axis=0)
-    lengths[~pbc] = span[~pbc] + 2 * pad
-    return lengths.tolist(), pbc
+    lo = coordinates.min(axis=0)
+    hi = coordinates.max(axis=0)
+    lengths[~pbc] = (hi - lo)[~pbc] + 2 * pad
+    mins[~pbc] = lo[~pbc] - pad
+    return Box(lengths=lengths.tolist(), origin=mins), pbc
 
 
 def _normalize_initial_point(initial_point):

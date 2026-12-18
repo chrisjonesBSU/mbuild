@@ -25,6 +25,11 @@ class Constraint:
     def __init__(self):
         pass
 
+    @property
+    def origin(self):
+        """Lower corner of the orthorhombic bounding box: ``center`` minus half its extent."""
+        return np.array(self.mins, dtype=float)
+
     def is_inside(self, points, buffer):
         """Check which points are inside the volume.
 
@@ -229,8 +234,8 @@ class SphereConstraint(Constraint):
         self.excluded_inner_radius = excluded_inner_radius
         self.mins = self.center - self.radius
         self.maxs = self.center + self.radius
-        # Orthorhombic bounding lengths (diameter on each axis), e.g. for
-        # HoomdSimulation(..., box=constraint.box_lengths).
+        # Orthorhombic bounding lengths (diameter on each axis); with origin,
+        # gives the box for HoomdSimulation(..., box=mb.Box(...)).
         self.box_lengths = np.array([2 * radius] * 3, dtype=np.float32)
 
     def is_inside(self, points, buffer):
@@ -319,7 +324,7 @@ class CylinderConstraint(Constraint):
             ]
         )
         # Orthorhombic bounding lengths (radial diameter, radial diameter,
-        # height), e.g. for HoomdSimulation(..., box=constraint.box_lengths).
+        # height); with origin, gives the box for HoomdSimulation(..., box=mb.Box(...)).
         self.box_lengths = np.array([2 * radius, 2 * radius, height], dtype=np.float32)
 
     def is_inside(self, points, buffer):
