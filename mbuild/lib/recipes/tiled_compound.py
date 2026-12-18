@@ -157,7 +157,7 @@ class TiledCompound(Compound):
         query_point = self._freud_positions[self._particle_rows[query]]
         nlist = self._neighbor_query.query(
             query_point[np.newaxis, :], {"num_neighbors": k}
-        ).toNeighborList()
+        ).toNeighborList(sort_by_distance=True)
         idxs = nlist.point_indices
 
         neighbors = all_particles[idxs]

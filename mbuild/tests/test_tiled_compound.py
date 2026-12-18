@@ -46,3 +46,18 @@ class TestTiledCompound(BaseTest):
         tile.box = mb.Box(lengths=tile.box.lengths, angles=[90.0, 90.0, 120.0])
         with pytest.raises(NotImplementedError):
             TiledCompound(tile, [2, 1, 1])
+
+    def test_periodic_bonds_use_nearest_image(self):
+        tile = mb.Compound(periodicity=(True, True, True))
+        particles = [
+            mb.Compound(name=f"P{i}", pos=[x, 0.2, 0.2])
+            for i, x in enumerate([0.05, 0.15, 0.25, 0.35])
+        ]
+        tile.add(particles)
+        for i in range(4):
+            tile.add_bond((particles[i], particles[(i + 1) % 4]))
+        tile.box = mb.Box([0.4, 0.4, 0.4])
+        tiled = TiledCompound(tile, [4, 4, 4])
+        assert tiled.n_bonds == 4 * 64
+        for p1, p2 in tiled.bonds():
+            assert tiled.min_periodic_distance(p1.pos, p2.pos) == pytest.approx(0.1)
