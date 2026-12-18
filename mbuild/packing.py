@@ -1076,8 +1076,8 @@ def _validate_box(box):
             )
 
     elif isinstance(box, Box):
-        mins = [0.0, 0.0, 0.0]
-        maxs = box.lengths
+        mins = list(box.origin)
+        maxs = list(np.asarray(box.origin) + np.asarray(box.lengths))
     else:
         raise MBuildError(
             "Unknown format for `box` parameter. Must pass a list/tuple of "

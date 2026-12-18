@@ -73,7 +73,9 @@ def compound_from_json(json_file):
 
         box = compound_dict.get("box")
         if box is not None:
-            parent.box = mb.Box(lengths=box["lengths"], angles=box["angles"])
+            parent.box = mb.Box(
+                lengths=box["lengths"], angles=box["angles"], origin=box.get("origin")
+            )
         return parent
 
 
@@ -174,7 +176,11 @@ def _bond_info(cmpd):
 def _box_info(cmpd):
     """Given a compound, return the box information."""
     if cmpd.box:
-        box_info = {"lengths": cmpd.box.lengths, "angles": cmpd.box.angles}
+        box_info = {
+            "lengths": cmpd.box.lengths,
+            "angles": cmpd.box.angles,
+            "origin": cmpd.box.origin,
+        }
     else:
         box_info = None
 
@@ -201,7 +207,9 @@ def _dict_to_mb(compound_dict):
         pass
 
     if box is not None:
-        box = mb.Box(lengths=box["lengths"], angles=box["angles"])
+        box = mb.Box(
+            lengths=box["lengths"], angles=box["angles"], origin=box.get("origin")
+        )
 
     this_particle = mb.Compound(
         name=name,

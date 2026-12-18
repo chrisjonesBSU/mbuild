@@ -2623,6 +2623,22 @@ class TestCompound(BaseTest):
             decimal=6,
         )
 
+    def test_get_boundingbox_origin(self, ethane):
+        ethane.translate_to([-3.0, 2.0, 5.0])
+        box = ethane.get_boundingbox()
+        assert np.allclose(box.origin, ethane.mins)
+        assert np.allclose(box.center, (ethane.mins + ethane.maxs) / 2)
+
+        padded_box = ethane.get_boundingbox(pad_box=[1.0, 2.0, 3.0])
+        assert np.allclose(padded_box.center, box.center)
+        assert np.allclose(padded_box.origin, ethane.mins - [0.5, 1.0, 1.5])
+
+    def test_get_boundingbox_origin_one_particle(self):
+        particle = mb.Compound(name="C", pos=[1.0, 2.0, 3.0])
+        box = particle.get_boundingbox()
+        assert np.allclose(box.center, [1.0, 2.0, 3.0])
+        assert np.allclose(box.origin, [0.5, 1.5, 2.5])
+
     @pytest.mark.parametrize("bad_value", [[1.0, 2.0], {1, 2, 3}, {"x": 1.0}])
     def test_get_boundingbox_error(self, bad_value):
         with pytest.raises(TypeError):
@@ -3103,3 +3119,13 @@ class TestCompound(BaseTest):
         orig_pos0 = ethane[0].pos.copy()
         cloned[0].pos[0] += 5.0
         assert np.allclose(ethane[0].pos, orig_pos0)
+
+    def test_to_freud_box_origin(self, methane):
+        methane.box = mb.Box(lengths=[2, 2, 2], origin=[-1, -1, -1])
+        shifted_pos, _ = methane.to_freud()
+        assert np.allclose(methane.xyz, shifted_pos)
+
+    def test_to_freud_no_box(self, methane):
+        methane.translate_to([5.0, 5.0, 5.0])
+        shifted_pos, _ = methane.to_freud()
+        assert np.allclose(np.mean([shifted_pos.min(0), shifted_pos.max(0)], 0), 0)

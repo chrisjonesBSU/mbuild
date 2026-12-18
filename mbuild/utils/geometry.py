@@ -114,8 +114,8 @@ def wrap_coords(xyz, box, mins=None):
     box : numpy.array or list or mb.Box
         Box lengths, shape (3,), or an mb.Box.
     mins : array-like, shape=(3,), optional
-        Lower corner of the box. Defaults to the origin, so coordinates are
-        wrapped into [0, L).
+        Lower corner of the box. Defaults to ``box.origin`` for an mb.Box,
+        otherwise to (0, 0, 0), so coordinates are wrapped into [0, L).
 
     Returns
     -------
@@ -132,7 +132,7 @@ def wrap_coords(xyz, box, mins=None):
         box_arr = np.asarray(box)
         assert box_arr.shape == (3,)
     if mins is None:
-        mins = 0.0
+        mins = box.origin if isinstance(box, mb.box.Box) else 0.0
     return wrap(xyz, box_arr, mins=mins)
 
 

@@ -1777,7 +1777,8 @@ class Compound:
         Returns
         -------
         mb.Box
-            The bounding box for this Compound.
+            The bounding box for this Compound, positioned such that its
+            center is the center of the Compound's extent.
 
         Notes
         -----
@@ -1808,7 +1809,9 @@ class Compound:
             for dim, val in enumerate(padding):
                 vecs[dim][dim] = vecs[dim][dim] + val
 
-        return Box.from_vectors(vectors=np.asarray([vecs]).reshape(3, 3))
+        vecs = np.asarray([vecs]).reshape(3, 3)
+        origin = (self.mins + self.maxs) / 2 - np.diag(vecs) / 2
+        return Box.from_vectors(vectors=vecs, origin=origin)
 
     def min_periodic_distance(self, xyz0, xyz1):
         """Vectorized distance calculation considering minimum image.

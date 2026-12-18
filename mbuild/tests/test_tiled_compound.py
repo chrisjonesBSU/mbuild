@@ -46,3 +46,9 @@ class TestTiledCompound(BaseTest):
         tile.box = mb.Box(lengths=tile.box.lengths, angles=[90.0, 90.0, 120.0])
         with pytest.raises(NotImplementedError):
             TiledCompound(tile, [2, 1, 1])
+
+    def test_box_origin(self, betacristobalite):
+        tile = mb.clone(betacristobalite)
+        tile.box.origin = [1.0, 2.0, 3.0]
+        tiled = TiledCompound(tile, [2, 2, 1])
+        assert tiled.box.origin == tile.box.origin

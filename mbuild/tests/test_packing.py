@@ -186,6 +186,24 @@ class TestPacking(BaseTest):
         assert np.min(filled.xyz) >= 1 + edge - 2e-3
         assert np.max(filled.xyz) <= 3 - edge + 2e-3
 
+    def test_fill_region_box_origin(self, h2o):
+        mybox = Box(lengths=[2, 2, 2], origin=[-3, 1, 4])
+        filled = mb.fill_region(h2o, n_compounds=10, region=mybox)
+        assert np.all(filled.xyz >= np.asarray(mybox.origin))
+        assert np.all(filled.xyz <= np.asarray(mybox.origin) + 2)
+
+    def test_fill_box_origin(self, h2o):
+        mybox = Box(lengths=[2, 2, 2], origin=[-1, -1, -1])
+        filled = mb.fill_box(h2o, n_compounds=10, box=mybox)
+        assert filled.box.origin == mybox.origin
+        assert np.all(filled.xyz >= -1)
+        assert np.all(filled.xyz <= 1)
+
+    def test_fill_box_mins_maxs_origin(self, h2o):
+        filled = mb.fill_box(h2o, n_compounds=10, box=[1, 1, 1, 3, 3, 3])
+        assert np.allclose(filled.box.origin, [1, 1, 1])
+        assert np.allclose(filled.box.lengths, [2, 2, 2])
+
     def test_fill_region_multiple(self, ethane, h2o):
         box1 = mb.Box(lengths=[2, 2, 2], angles=[90.0, 90.0, 90.0])
         box2 = mb.Box(lengths=[2, 2, 2], angles=[90.0, 90.0, 90.0])

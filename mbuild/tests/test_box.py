@@ -169,3 +169,67 @@ class TestBox(BaseTest):
         assert np.allclose(box.vectors, orig_vectors)
         copied.precision = 2
         assert box.precision == 6
+
+    def test_copy_origin(self):
+        box = mb.Box([2.0, 3.0, 4.0], origin=[1.0, -1.0, 0.5])
+        copied = box.copy()
+        assert copied.origin == box.origin
+        copied.origin = [0.0, 0.0, 0.0]
+        assert np.allclose(box.origin, [1.0, -1.0, 0.5])
+
+    def test_default_origin(self):
+        box = mb.Box(lengths=[1, 2, 3])
+        assert box.origin == (0.0, 0.0, 0.0)
+        assert np.allclose(box.center, [0.5, 1.0, 1.5])
+
+    def test_origin(self):
+        box = mb.Box(lengths=[1, 2, 3], origin=[-1, 2, 0.5])
+        assert np.allclose(box.origin, [-1, 2, 0.5])
+        assert np.allclose(box.center, [-0.5, 3.0, 2.0])
+
+    def test_origin_setter(self):
+        box = mb.Box(lengths=[2, 2, 2])
+        box.origin = [-1, -1, -1]
+        assert np.allclose(box.origin, [-1, -1, -1])
+        assert np.allclose(box.center, [0, 0, 0])
+        box.origin = None
+        assert box.origin == (0.0, 0.0, 0.0)
+
+    @pytest.mark.parametrize("origin", [[1, 2], [[1, 2, 3]], 1.0])
+    def test_bad_origin(self, origin):
+        with pytest.raises(MBuildError, match=r"origin must be of shape"):
+            mb.Box(lengths=[1, 1, 1], origin=origin)
+
+    def test_center_triclinic(self):
+        box = mb.Box(lengths=[2, 2, 2], angles=[90, 90, 120], origin=[1, 1, 1])
+        expected = np.asarray([1, 1, 1]) + np.sum(box.vectors, axis=0) / 2
+        assert np.allclose(box.center, expected)
+
+    def test_origin_from_constructors(self):
+        origin = [1.0, -2.0, 3.0]
+        vectors = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+        boxes = [
+            mb.Box.from_lengths_angles([1, 1, 1], [90, 90, 90], origin=origin),
+            mb.Box.from_uvec_lengths(vectors, [1, 1, 1], origin=origin),
+            mb.Box.from_vectors(vectors, origin=origin),
+            mb.Box.from_lengths_tilt_factors([1, 1, 1], origin=origin),
+        ]
+        for box in boxes:
+            assert np.allclose(box.origin, origin)
+
+    def test_origin_from_mins_maxs(self):
+        box = mb.Box.from_mins_maxs_angles(
+            mins=[-1, -2, -3], maxs=[1, 2, 3], angles=[90, 90, 90]
+        )
+        assert np.allclose(box.origin, [-1, -2, -3])
+        assert np.allclose(box.center, [0, 0, 0])
+
+    def test_origin_from_lo_hi(self):
+        box = mb.Box.from_lo_hi_tilt_factors(
+            lo=[-1, -2, -3], hi=[1, 2, 3], tilt_factors=[0, 0, 0]
+        )
+        assert np.allclose(box.origin, [-1, -2, -3])
+
+    def test_repr_origin(self):
+        box = mb.Box(lengths=[1, 1, 1], origin=[1, 2, 3])
+        assert "origin=(1.000000, 2.000000, 3.000000)" in repr(box)

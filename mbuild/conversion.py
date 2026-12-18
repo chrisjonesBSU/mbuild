@@ -2045,7 +2045,7 @@ def to_freud(compound):
         box = compound.get_boundingbox()
     else:
         box = compound.box
-    moved_positions = compound.xyz - np.array([box.Lx / 2, box.Ly / 2, box.Lz / 2])
+    moved_positions = compound.xyz - np.asarray(box.center)
 
     # quadruple box lengths for non-periodic dimensions
     # since freud boxes are centered at the origin, extend box

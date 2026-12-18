@@ -25,6 +25,9 @@ class Box:
     precision : int, optional, default=None
         Control the precision of the floating point representation of box
         attributes. If none provided, the default is 6 decimals.
+    origin : list-like, shape=(3,), dtype=float, default=None
+        Cartesian coordinates of the box corner from which the box vectors
+        originate. If None is given, the origin is assumed to be [0.0, 0.0, 0.0].
 
     Attributes
     ----------
@@ -51,13 +54,17 @@ class Box:
         parallelepiped structure.
     precision : int
         Precision of the floating point numbers when accessing values.
+    origin : tuple, shape=(3,), dtype=float
+        Coordinates of the corner of the box from which the box vectors originate.
+    center : tuple, shape=(3,), dtype=float
+        Coordinates of the geometric center of the box.
 
     Notes
     -----
     Box vectors are expected to be provided in row-major format.
     """
 
-    def __init__(self, lengths, angles=None, precision=None):
+    def __init__(self, lengths, angles=None, precision=None, origin=None):
         if precision is not None:
             self._precision = int(precision)
         else:
@@ -76,14 +83,15 @@ class Box:
         self._xy = xy
         self._xz = xz
         self._yz = yz
+        self.origin = origin
 
     @classmethod
-    def from_lengths_angles(cls, lengths, angles, precision=None):
+    def from_lengths_angles(cls, lengths, angles, precision=None, origin=None):
         """Generate a box from lengths and angles."""
-        return cls(lengths=lengths, angles=angles, precision=precision)
+        return cls(lengths=lengths, angles=angles, precision=precision, origin=origin)
 
     @classmethod
-    def from_uvec_lengths(cls, uvec, lengths, precision=None):
+    def from_uvec_lengths(cls, uvec, lengths, precision=None, origin=None):
         """Generate a box from unit vectors and lengths."""
         uvec = np.asarray(uvec)
         uvec.reshape(3, 3)
@@ -100,18 +108,26 @@ class Box:
         scaled_vec = (uvec.T * lengths).T
         (alpha, beta, gamma) = _calc_angles(scaled_vec)
 
-        return cls(lengths=lengths, angles=(alpha, beta, gamma), precision=precision)
+        return cls(
+            lengths=lengths,
+            angles=(alpha, beta, gamma),
+            precision=precision,
+            origin=origin,
+        )
 
     @classmethod
     def from_mins_maxs_angles(cls, mins, maxs, angles, precision=None):
-        """Generate a box from min/max distance calculations and angles."""
+        """Generate a box from min/max distance calculations and angles.
+
+        The origin of the box is set to `mins`.
+        """
         (x_min, y_min, z_min) = mins
         (x_max, y_max, z_max) = maxs
         lengths = (x_max - x_min, y_max - y_min, z_max - z_min)
-        return cls(lengths=lengths, angles=angles, precision=precision)
+        return cls(lengths=lengths, angles=angles, precision=precision, origin=mins)
 
     @classmethod
-    def from_vectors(cls, vectors, precision=None):
+    def from_vectors(cls, vectors, precision=None, origin=None):
         """Generate a box from box vectors."""
         vectors = _validate_box_vectors(vectors)
         (alpha, beta, gamma) = _calc_angles(vectors)
@@ -123,10 +139,17 @@ class Box:
         Ly = np.linalg.norm(v2)
         Lz = np.linalg.norm(v3)
         lengths = (Lx, Ly, Lz)
-        return cls(lengths=lengths, angles=(alpha, beta, gamma), precision=precision)
+        return cls(
+            lengths=lengths,
+            angles=(alpha, beta, gamma),
+            precision=precision,
+            origin=origin,
+        )
 
     @classmethod
-    def from_lengths_tilt_factors(cls, lengths, tilt_factors=None, precision=None):
+    def from_lengths_tilt_factors(
+        cls, lengths, tilt_factors=None, precision=None, origin=None
+    ):
         """Generate a box from box lengths and tilt factors."""
         (Lx, Ly, Lz) = lengths
         if tilt_factors is None:
@@ -136,11 +159,19 @@ class Box:
 
         vecs = np.asarray([[Lx, 0.0, 0.0], [Ly * xy, Ly, 0.0], [Lz * xz, Lz * yz, Lz]])
         (alpha, beta, gamma) = _calc_angles(vecs)
-        return cls(lengths=lengths, angles=[alpha, beta, gamma], precision=precision)
+        return cls(
+            lengths=lengths,
+            angles=[alpha, beta, gamma],
+            precision=precision,
+            origin=origin,
+        )
 
     @classmethod
     def from_lo_hi_tilt_factors(cls, lo, hi, tilt_factors, precision=None):
-        """Generate a box from a lo, hi convention and tilt factors."""
+        """Generate a box from a lo, hi convention and tilt factors.
+
+        The origin of the box is set to `lo`.
+        """
         (xlo, ylo, zlo) = lo
         (xhi, yhi, zhi) = hi
         (xy, xz, yz) = tilt_factors
@@ -151,7 +182,9 @@ class Box:
         yhi_bound = yhi + max([0.0, yz])
 
         lengths = [xhi_bound - xlo_bound, yhi_bound - ylo_bound, zhi - zlo]
-        return cls.from_lengths_tilt_factors(lengths=lengths, tilt_factors=tilt_factors)
+        return cls.from_lengths_tilt_factors(
+            lengths=lengths, tilt_factors=tilt_factors, origin=lo
+        )
 
     @property
     def vectors(self):
@@ -213,6 +246,26 @@ class Box:
         return alpha, beta, gamma
 
     @property
+    def origin(self):
+        """Coordinates of the corner from which the box vectors originate."""
+        return tuple(round(coord, self.precision) for coord in self._origin)
+
+    @origin.setter
+    def origin(self, origin):
+        if origin is None:
+            origin = [0.0, 0.0, 0.0]
+        origin = np.asarray(origin, dtype=np.float64)
+        if origin.shape != (3,):
+            raise MBuildError(f"Box origin must be of shape (3,), was {origin.shape}")
+        self._origin = origin
+
+    @property
+    def center(self):
+        """Coordinates of the geometric center of the box."""
+        center = self._origin + np.sum(self.vectors, axis=0) / 2
+        return tuple(round(coord, self.precision) for coord in center)
+
+    @property
     def precision(self):
         """Amount of decimals to represent floating point values."""
         return self._precision
@@ -248,6 +301,7 @@ class Box:
     def __repr__(self):
         """Return a string representation of the box."""
         (Lx, Ly, Lz, xy, xz, yz) = self.box_parameters
+        (ox, oy, oz) = self.origin
         format_precision = f".{self._precision}f" if self._precision else ""
         desc = (
             f"Box: Lx={Lx:{format_precision}}, "
@@ -256,6 +310,9 @@ class Box:
             f"xy={xy:{format_precision}}, "
             f"xz={xz:{format_precision}}, "
             f"yz={yz:{format_precision}}, "
+            f"origin=({ox:{format_precision}}, "
+            f"{oy:{format_precision}}, "
+            f"{oz:{format_precision}})"
         )
         return desc
 
@@ -290,6 +347,7 @@ class Box:
         new_box = self.__class__.__new__(self.__class__)
         new_box.__dict__.update(self.__dict__)
         new_box._vectors = self._vectors.copy()
+        new_box._origin = self._origin.copy()
         return new_box
 
 

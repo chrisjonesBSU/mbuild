@@ -54,6 +54,14 @@ class TestJSONFormats(BaseTest):
         assert meth.n_bonds == meth_with_box.n_bonds == meth_no_box.n_bonds
         assert meth.box.lengths == meth_with_box.box.lengths == (3, 3, 3)
         assert meth.box.angles == meth_with_box.box.angles
+        assert meth_with_box.box.origin == (0.0, 0.0, 0.0)
+
+    def test_box_origin(self):
+        meth = mb.load("C", smiles=True)
+        meth.box = mb.Box(lengths=(3, 3, 3), origin=(-1.5, -1.5, -1.5))
+        meth.save("meth_box_origin.json")
+        meth_box_origin = mb.load("meth_box_origin.json")
+        assert meth_box_origin.box.origin == (-1.5, -1.5, -1.5)
 
     def test_loop_with_ports(self):
         from mbuild.lib.moieties import CH3
