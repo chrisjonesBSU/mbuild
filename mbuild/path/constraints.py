@@ -2,6 +2,8 @@ import numpy as np
 from numba import njit
 from scipy.spatial import cKDTree
 
+from mbuild.utils.periodic import wrap
+
 
 class Constraint:
     """
@@ -24,7 +26,23 @@ class Constraint:
         pass
 
     def is_inside(self, points, buffer):
-        """Return True if point satisfies constraint (inside), else False."""
+        """Check which points are inside the volume.
+
+        Subclasses must implement this.
+
+        Parameters
+        ----------
+        points : np.ndarray (N, 3)
+            The points to check.
+        buffer : float
+            Distance (nm) points must stay from the boundary. The random walk
+            passes the site radius so whole sites fit inside the volume.
+
+        Returns
+        -------
+        np.ndarray of bool, shape (N,)
+            True for each point inside the volume.
+        """
         raise NotImplementedError("Must be implemented in subclasses")
 
     def sample_candidates(self, points, n_candidates, buffer, k=10, rng=None):
@@ -80,6 +98,11 @@ class Constraint:
         raise NotImplementedError("Must be implemented in subclasses")
 
     def find_low_density_points(self, points, n_candidates, buffer, k=10, rng=None):
+        """Return candidate points inside the volume, lowest local density first.
+
+        Same as ``sample_candidates``. See that method for the parameters
+        and return value.
+        """
         low_density_points = self.sample_candidates(
             points=points, n_candidates=n_candidates, buffer=buffer, k=k, rng=rng
         )
@@ -121,7 +144,21 @@ class CuboidConstraint(Constraint):
 
     @classmethod
     def from_array(cls, box, center=(0, 0, 0), pbc=(False, False, False)):
-        """Create a cuboid box from a 3D array."""
+        """Create a CuboidConstraint from an array of box lengths.
+
+        Parameters
+        ----------
+        box : array-like of float, shape (3,)
+            Lengths of the box along x, y, and z.
+        center : array-like (3,), default (0, 0, 0)
+            Center of the box.
+        pbc : array-like of bool, shape (3,), default (False, False, False)
+            Periodic boundary flags for x, y, and z.
+
+        Returns
+        -------
+        CuboidConstraint
+        """
         return cls(box[0], box[1], box[2], center=center, pbc=pbc)
 
     def is_inside(self, points, buffer):
@@ -132,7 +169,8 @@ class CuboidConstraint(Constraint):
         points : ndarray (N, 3), required
             The set of points to check against the volume constraint.
         buffer : float, required
-            Buffer used for rounding
+            Distance (nm) points must stay from the boundary. The random walk
+            passes the site radius so whole sites fit inside the volume.
 
         Returns
         -------
@@ -158,23 +196,16 @@ class CuboidConstraint(Constraint):
 
         Parameters
         ----------
-        points : array-like, shape (N, 3)
+        points : array-like, shape (..., 3)
             The points to wrap.
 
         Returns
         -------
-        np.ndarray, shape (N, 3)
+        np.ndarray, same shape as ``points``
             The wrapped points.
         """
         points = np.asarray(points, dtype=np.float64)
-        wrapped = points.copy()
-        pbc = self.pbc  # shape (3,) use as a bool mask
-        if pbc.any():
-            # Shift to box-local coordinates, apply modulo, shift back
-            wrapped[:, pbc] = (
-                (wrapped[:, pbc] - self.mins[pbc]) % self.box_lengths[pbc]
-            ) + self.mins[pbc]
-        return wrapped
+        return wrap(points, self.box_lengths, mins=self.mins, pbc=self.pbc)
 
 
 class SphereConstraint(Constraint):
@@ -210,7 +241,8 @@ class SphereConstraint(Constraint):
         points : ndarray (N, 3), required
             The set of points to check against the volume constraint.
         buffer : float, required
-            Buffer used for rounding
+            Distance (nm) points must stay from the boundary. The random walk
+            passes the site radius so whole sites fit inside the volume.
 
         Returns
         -------
@@ -298,7 +330,8 @@ class CylinderConstraint(Constraint):
         points : ndarray (N, 3), required
             The set of points to check against the volume constraint.
         buffer : float, required
-            Buffer used for rounding
+            Distance (nm) points must stay from the boundary. The random walk
+            passes the site radius so whole sites fit inside the volume.
 
         Returns
         -------
@@ -313,6 +346,23 @@ class CylinderConstraint(Constraint):
             buffer=buffer,
             periodic=self.periodic_height,
         )
+
+    def wrap(self, points):
+        """Wrap points along the cylinder axis when ``periodic_height`` is True.
+
+        Parameters
+        ----------
+        points : array-like, shape (..., 3)
+            The points to wrap.
+
+        Returns
+        -------
+        np.ndarray, same shape as ``points``
+            The wrapped points. The radial coordinates are unchanged.
+        """
+        points = np.asarray(points, dtype=np.float64)
+        pbc = (False, False, self.periodic_height)
+        return wrap(points, self.box_lengths, mins=self.mins, pbc=pbc)
 
     def _sample_uniform(self, n_candidates, buffer, rng):
         eff_radius = max(self.radius - buffer, 0.0)
@@ -340,6 +390,14 @@ class CylinderConstraint(Constraint):
 def is_inside_cylinder(
     points, center, cylinder_radius, inner_radius, height, buffer, periodic
 ):
+    """Return a mask of points inside a cylinder aligned with the z-axis.
+
+    A point is inside if its radial distance is between
+    ``inner_radius + buffer`` and ``cylinder_radius - buffer``, and its z
+    distance from ``center`` is at most ``height / 2 - buffer``. If
+    ``inner_radius`` is 0 there is no inner limit. The z check is skipped
+    when ``periodic`` is True.
+    """
     n_points = points.shape[0]
     results = np.empty(n_points, dtype=np.bool_)
     max_r = cylinder_radius - buffer
@@ -364,6 +422,12 @@ def is_inside_cylinder(
 
 @njit(cache=True, fastmath=True)
 def is_inside_sphere(center, sphere_radius, inner_radius, points, buffer):
+    """Return a mask of points inside a sphere or spherical shell.
+
+    A point is inside if its distance from ``center`` is at least
+    ``inner_radius + buffer`` and less than ``sphere_radius - buffer``. If
+    ``inner_radius`` is 0 there is no inner limit.
+    """
     n_points = points.shape[0]
     results = np.empty(n_points, dtype=np.bool_)
     max_distance = sphere_radius - buffer
@@ -381,6 +445,11 @@ def is_inside_sphere(center, sphere_radius, inner_radius, points, buffer):
 
 @njit(cache=True, fastmath=True)
 def is_inside_cuboid(mins, maxs, points, buffer, pbc):
+    """Return a mask of points inside an axis-aligned box.
+
+    A point is inside if it is at least ``buffer`` from every face. Axes
+    where ``pbc`` is True are not checked.
+    """
     n_points = points.shape[0]
     results = np.empty(n_points, dtype=np.bool_)
     for i in range(n_points):

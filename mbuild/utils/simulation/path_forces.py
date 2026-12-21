@@ -11,6 +11,8 @@ import math
 
 import numpy as np
 
+from mbuild.utils.periodic import minimum_image
+
 logger = logging.getLogger(__name__)
 
 # Kremer-Grest equilibrium bond length as a fraction of the WCA sigma.
@@ -347,10 +349,9 @@ def _bond_lengths(snap):
     """
     pos = np.asarray(snap.particles.position)
     group = np.asarray(snap.bonds.group)
-    d = pos[group[:, 0]] - pos[group[:, 1]]
-    box = np.asarray(snap.configuration.box[:3], dtype=float)
-    periodic = box > 0
-    d[:, periodic] -= box[periodic] * np.round(d[:, periodic] / box[periodic])
+    d = minimum_image(
+        pos[group[:, 0]] - pos[group[:, 1]], np.asarray(snap.configuration.box[:3])
+    )
     return np.linalg.norm(d, axis=1)
 
 
@@ -522,9 +523,5 @@ def _mean_bond_length(path, box_lengths=None, pbc=None):
             "Use build_path_ff with explicit radius and bond_length."
         )
     u, v = np.asarray(edges).T
-    bonds = coords[v] - coords[u]
-    if box_lengths is not None and pbc is not None:
-        pbc = np.asarray(pbc, dtype=bool)
-        lengths = np.asarray(box_lengths, dtype=float)[pbc]
-        bonds[:, pbc] -= np.round(bonds[:, pbc] / lengths) * lengths
+    bonds = minimum_image(coords[v] - coords[u], box_lengths, pbc)
     return float(np.mean(np.linalg.norm(bonds, axis=1)))
